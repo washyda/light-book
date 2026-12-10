@@ -15,7 +15,7 @@ import { useBookSearch } from './useBookSearch'
 import type { SearchState } from './useBookSearch'
 import type { SearchResult, SearchVariant } from './streamSearch'
 import type { SearchShelfStatus, ShelfMatch } from './searchResults'
-import { searchShelfStatus, resultKey, shelfMatchKey } from './searchResults'
+import { bookIdentityKey, searchShelfStatus, resultKey, shelfMatchKey } from './searchResults'
 import { ReaderSearchField } from './ReaderSearchField'
 import { BookCover } from './BookCover'
 import './discover.css'
@@ -103,7 +103,9 @@ const SearchResultRow = memo(function SearchResultRow({ result, shelfStatus, bus
   const titleId = useId()
   const key = resultKey(result)
   return <li className="discover-result">
-    <BookCover title={result.title} author={result.author} className="discover-result-cover" />
+    <button type="button" className="discover-cover-trigger" aria-haspopup="dialog" aria-label={'查看《' + result.title + '》详情'} onClick={() => setDetail(key)}>
+      <BookCover title={result.title} author={result.author} className="discover-result-cover" />
+    </button>
     <div className="discover-result-copy">
       <h3 id={titleId} className="discover-result-title"><Button variant="ghost" className="discover-detail-trigger"
         aria-haspopup="dialog" aria-label={'查看《' + result.title + '》详情'} onPress={() => setDetail(key)}>{result.title}</Button></h3>
@@ -131,10 +133,11 @@ function DiscoverSearchForm({ initialQuery, activeQuery, disabled, run }: {
     searching={searching} disabled={!keyword.trim() || disabled || searching} />
 }
 
-export default memo(function Discover({ books, offline, add, expired, initialQuery = '' }: {
+export default memo(function Discover({ books, offline, add, openDetail, expired, initialQuery = '' }: {
   books: ShelfBook[]
   offline: boolean
   add: (item: ShelfBook) => void
+  openDetail: (item: ShelfBook) => void
   expired: () => void
   initialQuery?: string
 }) {
@@ -144,7 +147,7 @@ export default memo(function Discover({ books, offline, add, expired, initialQue
   const [confirmed, setConfirmed] = useState(() => new Map<string, ShelfMatch>())
   const shelfIds = useMemo(() => new Set(books.map(book => book.id)), [books])
   const onlineTitles = useMemo(() => new Set(books.filter(book => book.format === '在线')
-    .map(book => JSON.stringify([book.title, book.author]))), [books])
+    .map(book => bookIdentityKey(book.title, book.author)).filter(Boolean)), [books])
   const shelfStatus = (result: SearchResult) => searchShelfStatus(result, confirmed, shelfIds, onlineTitles)
   const addController = useRef<AbortController | null>(null)
   const displayed = useRef<SearchState | null>(null)
@@ -227,6 +230,18 @@ export default memo(function Discover({ books, offline, add, expired, initialQue
     toast.warning('已保留搜索结果', { description: status.error })
   }, [hasResults, offline, status])
   const currentDetail = detail && results.find(result => resultKey(result) === detail)
+  const currentDetailBook = useMemo(() => {
+    if (!currentDetail) return undefined
+    const matchKey = shelfMatchKey(currentDetail)
+    const matchedId = matchKey ? confirmed.get(matchKey)?.id : undefined
+    if (matchedId) {
+      const byId = books.find(book => book.id === matchedId)
+      if (byId) return byId
+    }
+    const identity = bookIdentityKey(currentDetail.title, currentDetail.author)
+    if (!identity) return undefined
+    return books.find(book => book.format === '在线' && bookIdentityKey(book.title, book.author) === identity)
+  }, [books, confirmed, currentDetail])
   const emptyTitle = !response?.available ? '暂无可用书源' : !response.searched ? '书源暂时没有响应' : '没有找到匹配的书'
   const emptyDescription = !response?.available ? '请联系管理员同步或添加可用于搜索的书源。'
     : !response.searched ? '可用书源都未成功返回，可以稍后重试。' : '可试试完整书名、作者名，或换一个关键词。'
@@ -289,6 +304,7 @@ export default memo(function Discover({ books, offline, add, expired, initialQue
           </div>
         </div>
         <DialogFooter><Button variant="secondary" onPress={() => setDetail('')}>返回结果</Button>
+          {currentDetailBook && <Button variant="outline" onPress={() => { setDetail(''); openDetail(currentDetailBook) }}>查看详情</Button>}
           <AddToShelfButton busy={pending === detail} shelfStatus={shelfStatus(currentDetail)} disabled={!!pending}
             add={() => { void addResult(currentDetail) }} />
         </DialogFooter>

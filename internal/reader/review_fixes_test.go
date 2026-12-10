@@ -754,3 +754,87 @@ func TestSourceGoneReasonChineseOrdinalAndDuplicateCNAME(t *testing.T) {
 		t.Fatalf("expected ErrFetch for multiple CNAMEs, got %v", err)
 	}
 }
+
+func TestLegadoRulesReplaceFirstPrecedenceAndOwnText(t *testing.T) {
+	ctx := context.Background()
+	if got := applyReplace("foo bar foo", "##foo###"); got != " bar foo" {
+		t.Fatalf("single delete got %q, want %q", got, " bar foo")
+	}
+	if got := applyReplace("foo bar foo", "##foo##baz###"); got != "baz bar foo" {
+		t.Fatalf("single replace got %q, want %q", got, "baz bar foo")
+	}
+	if got := applyReplace("/book/index.html", "/index\\.html###"); got != "/book" {
+		t.Fatalf("href single trim got %q, want %q", got, "/book")
+	}
+	if got := applyReplace("a-b-c", "##-## "); got != "a b c" {
+		t.Fatalf("space replacement trimmed: got %q, want %q", got, "a b c")
+	}
+
+	markup := `<div><h1>书名<span>作者：某人</span></h1><p class="a">主值</p><p class="b">备1</p><p class="c">备2</p></div>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(markup))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := valueRule(ctx, doc.Selection, "h1@ownText", false); got != "书名" {
+		t.Fatalf("ownText included child element: got %q, want %q", got, "书名")
+	}
+	if got := valueRule(ctx, doc.Selection, ".a@text || .b@text && .c@text", false); got != "主值" {
+		t.Fatalf("|| should bind looser than && when left matches: got %q", got)
+	}
+	if got := valueRule(ctx, doc.Selection, ".missing@text || .b@text && .c@text", false); got != "备1\n备2" {
+		t.Fatalf("|| fallback should join && branch: got %q", got)
+	}
+}
+
+func TestRefreshBookCatalogUpdatesOnlyWhenChanged(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store, err := Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := newSearchTestEngine(t)
+	chaptersHTML := `<a href="/c/1">第一章</a><a href="/c/2">第二章</a>`
+	engine.client.Transport = fakeHTTP(func(req *http.Request) (*http.Response, error) {
+		body := `<div id="chapters">` + chaptersHTML + `</div>`
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})
+	src := addSearchSource(t, engine.catalog, "连载源", "serial.example", true)
+	acct, err := store.CreateAccount("serialreader", "Serial", "valid-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, _, err := store.saveOnlineBook(ctx, acct.Username, Book{
+		Title: "连载记", Author: "作者甲", Format: "在线", SourceID: src.ID,
+		Chapters: []Chapter{
+			{Title: "第一章", URL: "https://serial.example/c/1"},
+			{Title: "第二章", URL: "https://serial.example/c/2"},
+		},
+	}, []bookLocation{{sourceID: src.ID, address: "https://serial.example/book/1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rev := saved.SourceRevision
+	unchanged, err := engine.RefreshBookCatalog(ctx, store, acct.Username, saved.ID, &rev, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Changed || unchanged.SourceRevision != saved.SourceRevision || unchanged.Chapters != 2 {
+		t.Fatalf("expected unchanged refresh to preserve revision: %+v", unchanged)
+	}
+
+	chaptersHTML += `<a href="/c/3">第三章</a>`
+	pos := Progress{Chapter: 1, Position: 0.4}
+	updated, err := engine.RefreshBookCatalog(ctx, store, acct.Username, saved.ID, &rev, &pos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Changed || updated.Added != 1 || updated.Chapters != 3 || updated.SourceRevision != saved.SourceRevision+1 || updated.Progress.Chapter != 1 {
+		t.Fatalf("unexpected updated refresh result: %+v", updated)
+	}
+}

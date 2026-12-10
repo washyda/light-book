@@ -36,7 +36,7 @@ podman compose -f podman-compose.yml down
 
 ### 通过 FRP 访问
 
-FRP 负责对外 HTTPS，LightBook 不需要配置证书、公网域名或可信代理名单。让同一台主机上的 `frpc` 以 HTTP 转发到 `127.0.0.1:28823`。HTTPS 入口需保留原始 `Host` 并覆盖 `X-Forwarded-Proto: https`，LightBook 会通过该头识别 HTTPS 会话并使用 Secure Cookie。若使用 SakuraFrp 的自动 HTTPS，应使用 HTTP 反代模式而不是 TCP 直通。
+FRP 负责对外 HTTPS，LightBook 不需要配置证书、公网域名或可信代理名单。让同一台主机上的 `frpc` 以 HTTP 转发到 `127.0.0.1:28823`。HTTPS 入口需保留原始 `Host`、覆盖 `X-Forwarded-Proto: https`，并转发真实客户端的 `X-Forwarded-For`（否则所有公网请求会回退共享本机回环的登录限流桶）。若使用 SakuraFrp 的自动 HTTPS，应使用 HTTP 反代模式而不是 TCP 直通。
 
 ### 直接运行
 

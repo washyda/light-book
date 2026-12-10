@@ -34,6 +34,7 @@ func Open(path string) (*sql.DB, error) {
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "foreign_keys(1)")
 	query.Add("_pragma", "synchronous(FULL)")
+	query.Add("_pragma", "temp_store(MEMORY)")
 	dsn := "file::memory:"
 	if path != "" && path != ":memory:" {
 		name, err := filepath.Abs(path)
@@ -90,6 +91,7 @@ func OpenReadOnly(path string) (*sql.DB, error) {
 	query := url.Values{}
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "query_only(1)")
+	query.Add("_pragma", "temp_store(MEMORY)")
 	query.Set("mode", "ro")
 	db, err := sql.Open("sqlite", dsn+"?"+query.Encode())
 	if err != nil {

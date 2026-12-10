@@ -123,8 +123,11 @@ func (m *Monitor) run(ctx context.Context, delay, interval time.Duration) {
 				next = start.Add(retry)
 				m.schedule(last, next)
 			} else {
-				saved, claimed, err := m.store.ClaimSourceHealthBatch(start, interval)
+				saved, claimed, err := m.store.ClaimSourceHealthBatchContext(ctx, start, interval)
 				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
 					next = start.Add(retry)
 					m.schedule(last, next)
 					slog.Warn("记录书源健康任务的启动时间失败，将稍后重试", "error", err)
@@ -228,7 +231,7 @@ func (m *Monitor) reviewRef(ctx context.Context, id, expectedRevision string, ma
 	if observation.Outcome == "" {
 		return catalog.SourceHealth{}, ErrNoResult
 	}
-	return m.store.RecordHealth(id, target.Revision, m.clock().UTC(), observation)
+	return m.store.RecordHealthContext(ctx, id, target.Revision, m.clock().UTC(), observation)
 }
 
 func (m *Monitor) reviewBatch(ctx context.Context, startedAt time.Time) error {

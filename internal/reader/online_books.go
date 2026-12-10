@@ -405,3 +405,64 @@ func (e *Engine) SwitchBookSourceWithPreview(ctx context.Context, s *Store, user
 	}
 	return result, nil
 }
+
+type BookCatalogRefresh struct {
+	ShelfItem
+	Titles  []string `json:"titles"`
+	Changed bool     `json:"changed"`
+	Added   int      `json:"added"`
+}
+
+// RefreshBookCatalog fetches the current online source's catalog bypassing the
+// in-memory catalog cache. When titles and chapter URLs are unchanged, the
+// stored source revision is preserved so downloaded offline chapters stay valid.
+func (e *Engine) RefreshBookCatalog(ctx context.Context, s *Store, username, id string, revision *int64, progress *Progress) (result BookCatalogRefresh, err error) {
+	ctx, cancelRound := context.WithTimeout(ctx, 14*time.Second)
+	defer cancelRound()
+	defer func() {
+		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("%w：刷新目录超时，仍保留当前目录", ErrFetch)
+		}
+	}()
+	item, locations, err := s.bookLocations(ctx, username, id)
+	if err != nil {
+		return BookCatalogRefresh{}, err
+	}
+	if item.SourceID == "" {
+		return BookCatalogRefresh{}, fmt.Errorf("%w：本地导入的书籍不支持刷新在线目录", ErrUnsupported)
+	}
+	if revision != nil && *revision != item.SourceRevision {
+		return BookCatalogRefresh{}, ErrVersionConflict
+	}
+	if progress != nil && !validProgress(*progress, item.Chapters) {
+		return BookCatalogRefresh{}, ErrInvalid
+	}
+	var location bookLocation
+	for _, loc := range locations {
+		if loc.sourceID == item.SourceID {
+			location = loc
+			break
+		}
+	}
+	if location.address == "" {
+		return BookCatalogRefresh{}, ErrNotFound
+	}
+	next, err := e.openLocationFresh(ctx, item.Title, item.Author, location)
+	if err != nil {
+		return BookCatalogRefresh{}, err
+	}
+	saved, changed, err := s.replaceBookSourceChecked(ctx, username, id, item.SourceRevision, next, progress, true)
+	if err != nil {
+		return BookCatalogRefresh{}, err
+	}
+	titles := make([]string, len(next.Chapters))
+	for i, chapter := range next.Chapters {
+		titles[i] = chapter.Title
+	}
+	return BookCatalogRefresh{
+		ShelfItem: saved,
+		Titles:    titles,
+		Changed:   changed,
+		Added:     max(0, saved.Chapters-item.Chapters),
+	}, nil
+}

@@ -147,41 +147,93 @@ func (s *Store) saveBookLocations(ctx context.Context, username, id string, loca
 }
 
 func (s *Store) replaceBookSource(ctx context.Context, username, id string, revision int64, next Book, progress *Progress) (ShelfItem, error) {
+	item, _, err := s.replaceBookSourceChecked(ctx, username, id, revision, next, progress, false)
+	return item, err
+}
+
+func chaptersMatchCatalog(ctx context.Context, tx *sql.Tx, userID, bookID string, next []Chapter) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT title, url FROM reader_chapters
+		WHERE user_id = ? AND book_id = ? ORDER BY chapter_index`, userID, bookID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	i := 0
+	for rows.Next() {
+		if i >= len(next) {
+			return false, nil
+		}
+		var title, address string
+		if err := rows.Scan(&title, &address); err != nil {
+			return false, err
+		}
+		if title != next[i].Title || address != next[i].URL {
+			return false, nil
+		}
+		i++
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return i == len(next), nil
+}
+
+func (s *Store) replaceBookSourceChecked(ctx context.Context, username, id string, revision int64, next Book, progress *Progress, skipIfUnchanged bool) (ShelfItem, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	defer tx.Rollback()
 	userID, err := enabledAccountID(ctx, tx, username)
 	if err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	item, err := readShelfBook(ctx, tx, userID, id)
 	if err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	if item.SourceRevision != revision {
-		return ShelfItem{}, ErrVersionConflict
+		return ShelfItem{}, false, ErrVersionConflict
 	}
 	if next.SourceID == "" || len(next.Chapters) == 0 {
-		return ShelfItem{}, ErrInvalid
+		return ShelfItem{}, false, ErrInvalid
 	}
 
 	current := item.Progress
 	if progress != nil {
 		if !validProgress(*progress, item.Chapters) {
-			return ShelfItem{}, ErrInvalid
+			return ShelfItem{}, false, ErrInvalid
 		}
 		current = *progress
+	}
+	if skipIfUnchanged && item.SourceID == next.SourceID && item.Chapters == len(next.Chapters) {
+		same, err := chaptersMatchCatalog(ctx, tx, userID, id, next.Chapters)
+		if err != nil {
+			return ShelfItem{}, false, err
+		}
+		if same {
+			if item.coverURL == "" && next.coverURL != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE reader_books SET cover_url = ? WHERE user_id = ? AND id = ?`, next.coverURL, userID, id); err != nil {
+					return ShelfItem{}, false, err
+				}
+				item.coverURL = next.coverURL
+				if err := tx.Commit(); err != nil {
+					return ShelfItem{}, false, err
+				}
+			}
+			return item, false, nil
+		}
 	}
 	var oldTitle string
 	if err := tx.QueryRowContext(ctx, `SELECT title FROM reader_chapters
 		WHERE user_id = ? AND book_id = ? AND chapter_index = ?`, userID, id, current.Chapter).Scan(&oldTitle); err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	item.Progress = matchChapter(current, oldTitle, next.Chapters)
 	item.Chapters, item.SourceID = len(next.Chapters), next.SourceID
-	item.coverURL = next.coverURL
+	if next.coverURL != "" || !skipIfUnchanged {
+		item.coverURL = next.coverURL
+	}
 	item.SourceRevision++
 	if progress != nil {
 		now := time.Now().UTC()
@@ -194,16 +246,16 @@ func (s *Store) replaceBookSource(ctx context.Context, username, id string, revi
 	if _, err := tx.ExecContext(ctx, `UPDATE reader_books SET chapter_count = ?, source_id = ?, source_revision = ?, cover_url = ?,
 		progress_chapter = ?, progress_position = ?, read_at = ? WHERE user_id = ? AND id = ?`,
 		item.Chapters, item.SourceID, item.SourceRevision, item.coverURL, item.Progress.Chapter, item.Progress.Position, readAt, userID, id); err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM reader_chapters WHERE user_id = ? AND book_id = ?`, userID, id); err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	if err := insertChapters(ctx, tx, userID, id, next.Chapters); err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return ShelfItem{}, err
+		return ShelfItem{}, false, err
 	}
-	return item, nil
+	return item, true, nil
 }

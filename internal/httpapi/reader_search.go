@@ -57,12 +57,14 @@ func (a *API) registerReaderSearch(mux *http.ServeMux, engine *reader.Engine) {
 }
 
 func (a *API) readerSearchStream(w http.ResponseWriter, r *http.Request, u reader.Account, engine *reader.Engine) {
+	ctx, cancel := streamContext(r.Context())
+	defer cancel()
 	encoder := json.NewEncoder(w)
 	controller := http.NewResponseController(w)
 	delta := r.URL.Query().Get("delta") == "1"
 	var previous map[string]reader.GroupedSearchResult
 	committed := false
-	_, err := engine.SearchAllUpdates(r.Context(), u.ID, r.URL.Query().Get("q"), func(update reader.SearchUpdate) error {
+	_, err := engine.SearchAllUpdates(ctx, u.ID, r.URL.Query().Get("q"), func(update reader.SearchUpdate) error {
 		if !committed {
 			w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -79,7 +81,7 @@ func (a *API) readerSearchStream(w http.ResponseWriter, r *http.Request, u reade
 		_ = controller.SetWriteDeadline(time.Now().Add(35 * time.Second))
 		return controller.Flush()
 	})
-	if err != nil && !committed && r.Context().Err() == nil {
+	if err != nil && !committed && ctx.Err() == nil {
 		readerError(w, err)
 	}
 }

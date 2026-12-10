@@ -11,6 +11,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/html"
 )
 
 const (
@@ -211,9 +212,9 @@ func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, bo
 		sel = sel[5:]
 	}
 	if strings.Contains(sel, "||") || strings.Contains(sel, "&&") {
-		mode := "||"
-		if strings.Contains(sel, "&&") {
-			mode = "&&"
+		mode := "&&"
+		if strings.Contains(sel, "||") {
+			mode = "||"
 		}
 		if strings.Count(sel, mode)+1 > maxRuleBranches {
 			return ""
@@ -267,7 +268,12 @@ func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, bo
 			if ctx.Err() != nil {
 				return ""
 			}
-			_, text := htmlText(node)
+			var text string
+			if op == "ownText" {
+				text = strings.TrimSpace(ownNodeText(node))
+			} else {
+				_, text = htmlText(node)
+			}
 			size += len(text) + 1
 			if size > maxChapterText*2 {
 				return ""
@@ -280,7 +286,9 @@ func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, bo
 	}
 	var result string
 	switch op {
-	case "text", "allText", "ownText", "textNodes", "html":
+	case "ownText":
+		result = ownNodeText(s.First().Nodes[0])
+	case "text", "allText", "textNodes", "html":
 		result = s.First().Text()
 	default:
 		result, _ = s.First().Attr(op)
@@ -288,18 +296,80 @@ func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, bo
 	return strings.TrimSpace(applyReplace(result, remainder))
 }
 
-func applyReplace(text, rule string) string {
-	rule = strings.TrimPrefix(strings.TrimSpace(rule), "##")
+func ownNodeText(node *html.Node) string {
+	if node == nil {
+		return ""
+	}
+	var out strings.Builder
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.TextNode {
+			out.WriteString(child.Data)
+		}
+	}
+	return out.String()
+}
+
+func parseReplaceRule(rule string) (expr, replacement string, firstOnly, ok bool) {
+	if strings.TrimSpace(rule) == "" {
+		return "", "", false, false
+	}
+	if trimmed := strings.TrimLeftFunc(rule, unicode.IsSpace); strings.HasPrefix(trimmed, "##") {
+		rule = strings.TrimPrefix(trimmed, "##")
+	}
 	if rule == "" {
+		return "", "", false, false
+	}
+	expr, rest, hasSep := strings.Cut(rule, "##")
+	if expr == "" {
+		return "", "", false, false
+	}
+	if hasSep {
+		switch {
+		case rest == "#":
+			firstOnly = true
+		case strings.HasSuffix(rest, "###"):
+			firstOnly = true
+			replacement = strings.TrimSuffix(rest, "###")
+		default:
+			replacement = rest
+		}
+	}
+	return expr, replacement, firstOnly, true
+}
+
+func applyReplace(text, rule string) string {
+	expr, replacement, firstOnly, ok := parseReplaceRule(rule)
+	if !ok {
 		return text
 	}
-	expr, replacement, _ := strings.Cut(rule, "##")
 	if len(expr) > 2500 || len(replacement) > 128 || len(text) > maxChapterText*2 {
 		return text
 	}
 	r, err := compileRegexp(expr)
 	if err != nil {
 		return text
+	}
+	if firstOnly {
+		m := r.FindStringSubmatchIndex(text)
+		if m == nil {
+			return text
+		}
+		if replacement == "" {
+			return text[:m[0]] + text[m[1]:]
+		}
+		const maxReplaced = maxChapterText * 2
+		tailLen := len(text) - m[1]
+		expandedLen := expandedReplaceLen(r, replacement, m)
+		if m[0] > maxReplaced || expandedLen > maxReplaced-m[0] || tailLen > maxReplaced-m[0]-expandedLen {
+			return text
+		}
+		out := make([]byte, 0, m[0]+expandedLen+tailLen)
+		out = append(out, text[:m[0]]...)
+		out = r.ExpandString(out, replacement, text, m)
+		if len(out) > maxReplaced-tailLen {
+			return text
+		}
+		return string(append(out, text[m[1]:]...))
 	}
 	if replacement == "" {
 		return r.ReplaceAllLiteralString(text, "")

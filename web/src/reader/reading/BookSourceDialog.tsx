@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { ResultError } from '@/components/ResultError'
-import { ArrowLeftRight, Check, CircleAlert, Search } from 'lucide-react'
+import { ArrowLeftRight, Check, CircleAlert, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { APIError, errorText, isAbortError } from '@/api'
 import ReaderPanelBack from './ReaderPanelBack'
@@ -26,12 +26,13 @@ function mergeChoices(previous: BookSource[], next: BookSource[] | undefined) {
   return [...bySource.values()]
 }
 
-export default function BookSourceDialog({ book, close, backToMenu, restoreFocus, switchTo, expired, cached, theme }: {
+export default function BookSourceDialog({ book, close, backToMenu, restoreFocus, switchTo, refreshCurrent, expired, cached, theme }: {
   book: ShelfBook
   close: () => void
   backToMenu?: () => void
   restoreFocus: () => void
   switchTo: (sourceId: string, confirmApproximate?: boolean) => Promise<void>
+  refreshCurrent?: () => Promise<void>
   expired: () => void
   cached: boolean
   theme: ReadingPalette
@@ -40,10 +41,12 @@ export default function BookSourceDialog({ book, close, backToMenu, restoreFocus
   const [query, setQuery] = useState({ count: 0, refresh: false })
   const [result, setResult] = useState<SourceState>(() => ({ sources: [], checks: new Map(), finished: -1 }))
   const [selected, setSelected] = useState('')
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false)
   const [confirmation, setConfirmation] = useState<{ sourceId: string; title: string }>()
   const notified = useRef(-1)
   const discovery = useRef<AbortController | null>(null)
   const busyRef = useRef(false)
+  const actionBusy = !!selected || refreshingCatalog
   const loading = result.finished !== query.count
 
   useEffect(() => {
@@ -92,6 +95,22 @@ export default function BookSourceDialog({ book, close, backToMenu, restoreFocus
     }
   }
 
+  async function reloadCurrentCatalog() {
+    if (!refreshCurrent || busyRef.current) return
+    busyRef.current = true
+    setRefreshingCatalog(true)
+    setConfirmation(undefined)
+    try { await refreshCurrent() }
+    catch (err) {
+      if (isAbortError(err)) return
+      if (err instanceof APIError && err.status === 401) expired()
+      else toast.error('刷新目录失败', { description: errorText(err) })
+    } finally {
+      busyRef.current = false
+      setRefreshingCatalog(false)
+    }
+  }
+
   function refresh() {
     setConfirmation(undefined)
     setResult(previous => ({ ...previous, error: undefined, notice: undefined, checks: new Map([...previous.checks].filter(([, check]) => check.state === 'ready')) }))
@@ -109,11 +128,11 @@ export default function BookSourceDialog({ book, close, backToMenu, restoreFocus
   const hasAlternative = sources.some(source => source.sourceId !== sourceId && source.available !== false)
   return <Dialog open onOpenChange={open => { if (!open && !busyRef.current) close() }}>
     <DialogContent className="reader-floating-panel reader-source-panel" backdropVariant="opaque" data-reader-overlay-theme={theme}
-      showCloseButton={!selected} onEscapeKeyDown={e => { if (busyRef.current) e.preventDefault() }}
+      showCloseButton={!actionBusy} onEscapeKeyDown={e => { if (busyRef.current) e.preventDefault() }}
       onInteractOutside={e => { if (busyRef.current) e.preventDefault() }}
       onCloseAutoFocus={e => { e.preventDefault(); restoreFocus() }}>
       <DialogHeader className={backToMenu ? 'reading-panel-heading' : 'pr-10'}>
-        {backToMenu && <ReaderPanelBack onBack={backToMenu} disabled={!!selected} />}
+        {backToMenu && <ReaderPanelBack onBack={backToMenu} disabled={actionBusy} />}
         <div className="reading-panel-heading-copy">
           <DialogTitle className="flex items-center gap-2">{!backToMenu && <ArrowLeftRight className="size-5 text-primary" aria-hidden="true" />}切换书源</DialogTitle>
           <DialogDescription className="reading-panel-subtitle">准备好新章节后才会替换正文。{cached ? '切换后需重新下载离线章节。' : ''}</DialogDescription>
@@ -137,8 +156,14 @@ export default function BookSourceDialog({ book, close, backToMenu, restoreFocus
                   {countLabel}{source.available === false && (countLabel ? ' · 书源不可用' : '书源不可用')}
                 </p>}
               </div>
-              {active ? <Badge variant="secondary"><Check />当前</Badge> : source.available !== false &&
-                <Button variant="outline" size="sm" className="w-[5.5rem] shrink-0" disabled={!!selected} aria-busy={busy}
+              {active ? <div className="flex shrink-0 items-center gap-1.5">
+                {refreshCurrent && source.available !== false && <Button variant="ghost" size="sm" disabled={actionBusy} aria-busy={refreshingCatalog}
+                  onPress={() => { void reloadCurrentCatalog() }}>
+                  {refreshingCatalog ? <Spinner aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}刷新目录
+                </Button>}
+                <Badge variant="secondary"><Check />当前</Badge>
+              </div> : source.available !== false &&
+                <Button variant="outline" size="sm" className="w-[5.5rem] shrink-0" disabled={actionBusy} aria-busy={busy}
                   aria-label={'切换到 ' + source.sourceName} onPress={() => { void choose(source.sourceId) }}>
                   {busy && <Spinner aria-hidden="true" />}{busy ? '切换中' : '切换'}
                 </Button>}
@@ -158,7 +183,7 @@ export default function BookSourceDialog({ book, close, backToMenu, restoreFocus
         {confirmation ? <>
           <Button variant="outline" onPress={() => setConfirmation(undefined)}>先不切换</Button>
           <Button onPress={() => { void choose(confirmation.sourceId, true) }}>仍然切换</Button>
-        </> : <Button variant="outline" disabled={loading && query.refresh || !!selected} onPress={refresh}>
+        </> : <Button variant="outline" disabled={loading && query.refresh || actionBusy} onPress={refresh}>
           {loading && query.refresh ? <Spinner aria-hidden="true" /> : <Search />}{loading && query.refresh ? '正在查找…' : '查找更多书源'}
         </Button>}
       </DialogFooter>

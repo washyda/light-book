@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { appendSearchResults, searchShelfStatus, shelfMatchKey } from '../src/reader/browse/searchResults.ts'
+import { appendSearchResults, bookIdentityKey, searchShelfStatus, shelfMatchKey } from '../src/reader/browse/searchResults.ts'
 
 const sample = (id, sources) => ({
   id, title: id, author: '', intro: '', variants: sources.map(sourceId => ({
@@ -43,4 +43,11 @@ test('shelf status uses known author groups or a confirmed shelf id for this tic
   assert.equal(searchShelfStatus(differentHit, confirmed, shelf, knownTitles), 'ready')
   shelf.clear()
   assert.equal(searchShelfStatus(unknown, confirmed, shelf, knownTitles), 'ready')
+})
+
+test('bookIdentityKey normalizes title quotes, author affixes and CJK spacing like backend', () => {
+  assert.equal(bookIdentityKey('《西游记》', '作者：吴 承 恩 著'), bookIdentityKey('西游记', '吴承恩'))
+  assert.equal(bookIdentityKey('The Man', 'by Alice'), bookIdentityKey('the man', 'ALICE'))
+  assert.notEqual(bookIdentityKey('The Man', 'Alice'), bookIdentityKey('Theman', 'Alice'))
+  assert.equal(bookIdentityKey('无名书', '佚名'), '')
 })

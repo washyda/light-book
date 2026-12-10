@@ -13,6 +13,7 @@ export type BookSourceUpdate = {
 }
 
 type SourceSwitch = BookDetail & { preview?: Chapter }
+export type CatalogRefresh = BookDetail & { changed: boolean; added: number }
 
 export class ApproximateSourceMatchError extends Error {
   candidateTitle: string
@@ -40,6 +41,17 @@ export async function switchBookEdition(book: ShelfBook, sourceId: string, resum
     throw new ApproximateSourceMatchError(payload.candidateTitle, payload.candidateChapter)
   }
   throw new APIError(response.status, payload?.error ?? `请求失败 (HTTP ${response.status})`)
+}
+
+export function refreshBookCatalog(book: BookScope, resume?: Progress, signal?: AbortSignal): Promise<CatalogRefresh> {
+  return request<CatalogRefresh>(sourcePath(book) + '/refresh', {
+    method: 'POST',
+    json: JSON.stringify({
+      sourceRevision: book.sourceRevision ?? 0,
+      ...(resume ? { chapter: resume.chapter, position: resume.position } : {}),
+    }),
+    signal,
+  })
 }
 
 export async function streamBookSources(book: BookScope, refresh: boolean, onUpdate: (result: BookSourceUpdate) => void, signal?: AbortSignal) {

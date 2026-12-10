@@ -38,7 +38,18 @@
 @media (hover: hover) and (pointer: fine) {
   .discover-result:hover { background: var(--surface-hover); }
 }
-.discover-result > .discover-result-cover, .discover-skeleton .discover-skeleton-cover {
+.discover-cover-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+.discover-cover-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.discover-cover-trigger > .discover-result-cover, .discover-skeleton .discover-skeleton-cover {
   width: clamp(42px, 5.5vw, 58px);
   aspect-ratio: 3 / 4;
   border-radius: var(--radius-xs);

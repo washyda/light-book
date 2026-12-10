@@ -15,11 +15,11 @@ export function followLocally(event: MouseEvent<HTMLAnchorElement>, navigate: ()
   navigate()
 }
 
-export function ReaderTabs({ section, go, paths }: { section: BrowseSection; go: (path: string) => void; paths: ReaderPaths }) {
+export function ReaderTabs({ section, inSubpage = false, go, paths }: { section: BrowseSection; inSubpage?: boolean; go: (path: string) => void; paths: ReaderPaths }) {
   return <nav className="reader-nav" data-active-section={section} aria-label="读者导航">
     <span className="reader-nav-indicator" aria-hidden="true" />
     {readerTabs.map(({ section: target, label, Icon }) => <Button key={target} asChild variant="ghost" className="reader-nav-item">
-      <a href={paths[target]} aria-current={section === target ? 'page' : undefined} onClick={event => followLocally(event, () => { if (section !== target) go(paths[target]) })}>
+      <a href={paths[target]} aria-current={section === target && !inSubpage ? 'page' : undefined} onClick={event => followLocally(event, () => { if (inSubpage || section !== target) go(paths[target]) })}>
         <Icon className="reader-tab-icon" aria-hidden="true" />{label}
       </a>
     </Button>)}

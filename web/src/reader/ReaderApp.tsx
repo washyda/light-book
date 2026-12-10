@@ -19,10 +19,11 @@ import { isRetryableReaderError, retryReaderRequest } from './retryReaderRequest
 import { useBookDownloads } from './offline/bookDownloads'
 import { applyUpdate, promptInstall, usePwa } from '@/pwa'
 import type { Account } from '@/account'
+import { sameBookVersion } from './models'
 import type { ReaderIdentity, ShelfBook } from './models'
 import Discover from './browse/Discover'
 import { ReaderTabs, followLocally } from './shell/ReaderTabs'
-import { getReaderOrigin, readerBackLabels, readerPaths, resolveReaderRoute } from './shell/readerRoutes'
+import { getBrowseOrigin, getReaderOrigin, getReaderStartChapter, readerBackLabels, readerPaths, resolveReaderRoute } from './shell/readerRoutes'
 import { isReaderAuthDenied } from './session/readerApiAuth'
 import ReaderSignIn from './session/ReaderSignIn'
 import { LightBookMark } from '@/LightBookMark'
@@ -36,6 +37,8 @@ import './shell/readerShellDark.css'
 
 const loadReaderView = () => import('./reading/ReaderView')
 const ReaderView = lazy(loadReaderView)
+const loadBookDetailView = () => import('./browse/BookDetailView')
+const BookDetailView = lazy(loadBookDetailView)
 const ImportBookDialog = lazy(() => import('./browse/ImportBookDialog'))
 const DownloadsModal = lazy(() => import('./offline/DownloadsModal'))
 let readerViewPreloaded = false
@@ -44,9 +47,15 @@ function preloadReaderView() {
   readerViewPreloaded = true
   void loadReaderView().catch(() => { readerViewPreloaded = false })
 }
+let detailViewPreloaded = false
+function preloadDetailView() {
+  if (detailViewPreloaded) return
+  detailViewPreloaded = true
+  void loadBookDetailView().catch(() => { detailViewPreloaded = false })
+}
 
 const paths = readerPaths(appRoot)
-const { home: homePath, shelf: shelfPath, search: searchPath, read: readPath } = paths
+const { home: homePath, shelf: shelfPath, search: searchPath, book: bookPath, read: readPath } = paths
 const getRoute = () => resolveReaderRoute(location, paths)
 const darkScheme = matchMedia('(prefers-color-scheme: dark)')
 const subscribeScheme = (notify: () => void) => {
@@ -116,9 +125,10 @@ export default function ReaderApp() {
     syncRoute()
   }, [syncRoute])
 
+  const routeBookId = route.section === 'book' || route.section === 'read' ? route.id : ''
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [route.section])
+  }, [route.section, routeBookId])
 
   const abortSessionCheck = useCallback(() => {
     sessionRequest.current?.abort()
@@ -175,6 +185,7 @@ export default function ReaderApp() {
     setChecking(false)
   }, [lock, publishUser])
 
+  const latestLoadShelf = useRef<() => Promise<void>>(async () => {})
   const replayPendingProgress = useCallback((uid: string, revision: string) => {
     abortProgressReplay()
     const controller = new AbortController()
@@ -182,6 +193,7 @@ export default function ReaderApp() {
     const { signal } = controller
     const active = () => !signal.aborted && readerSessionRevision() === revision
     void (async () => {
+      let synced = false
       try {
         const cached = await offlineCatalog(uid).catch(() => null)
         if (!cached) return
@@ -189,10 +201,14 @@ export default function ReaderApp() {
           if (!active()) return
           try {
             await syncReaderProgress({ uid, id, revision, signal })
+            if (active()) synced = true
           } catch (err) {
             if (!active()) return
             if (isReaderAuthDenied(err)) { revoke(revision, uid); return }
           }
+        }
+        if (synced && active() && routeRef.current.section !== 'read') {
+          void latestLoadShelf.current()
         }
       } finally {
         if (progressReplay.current === controller) progressReplay.current = null
@@ -334,7 +350,27 @@ export default function ReaderApp() {
             throw err
           }
         }, controller.signal)
-        if (!controller.signal.aborted) setBooks(result)
+        if (!controller.signal.aborted) {
+          let merged = result
+          if (getOfflineGrant()?.user.id === user.id) {
+            const local = await offlineCatalog(user.id, true).catch(() => null)
+            if (controller.signal.aborted) return
+            if (local && Object.keys(local.pending).length > 0) {
+              merged = result.map(book => {
+                const pending = local.pending[book.id]
+                if (!pending) return book
+                const cachedBook = local.books[book.id]?.book
+                if (cachedBook ? !sameBookVersion(book, cachedBook) : (book.format === '在线' && (book.sourceRevision ?? 0) !== (pending.sourceRevision ?? 0))) {
+                  return book
+                }
+                const localReadAt = cachedBook?.readAt
+                const readAt = localReadAt && (!book.readAt || localReadAt > book.readAt) ? localReadAt : book.readAt
+                return { ...book, progress: pending, ...(readAt ? { readAt } : {}) }
+              }).sort((a, b) => (b.readAt ?? b.addedAt).localeCompare(a.readAt ?? a.addedAt))
+            }
+          }
+          setBooks(merged)
+        }
       }
     } catch (err) {
       if (controller.signal.aborted) return
@@ -343,6 +379,7 @@ export default function ReaderApp() {
     } finally { if (!controller.signal.aborted) setLoading(false) }
   }, [user, offline, expire])
 
+  useLayoutEffect(() => { latestLoadShelf.current = loadShelf }, [loadShelf])
   const offlineCount = offline ? Object.keys(downloads.items).length : 0
   const browsing = route.section !== 'read'
   useEffect(() => {
@@ -362,6 +399,7 @@ export default function ReaderApp() {
     if (readerSessionRevision() !== revision) return
     rememberOfflineUser(signed, revision)
     publishUser(signed, revision, false)
+    if (prior === signed.id) replayPendingProgress(signed.id, revision)
     if (location.hash === '#downloads') openDownloads()
   }
   async function signIn(username: string, password: string) {
@@ -405,12 +443,34 @@ export default function ReaderApp() {
       setLogoutBusy(false)
     }
   }
-  const open = useCallback((b: ShelfBook) => {
+  const open = useCallback((b: ShelfBook, chapter?: number) => {
     const path = readPath + b.id
-    if (location.pathname === path && !location.hash) return
-    if (routeRef.current.section === 'read') history.replaceState(history.state, '', path)
-    else history.pushState({ lightBookOrigin: routeRef.current.section }, '', path)
+    const targetChapter = chapter !== undefined && Number.isInteger(chapter) && chapter >= 0 ? chapter : undefined
+    if (location.pathname === path && !location.hash && targetChapter === undefined) return
+    const origin = routeRef.current.section === 'read' ? getReaderOrigin(history.state) : routeRef.current.section
+    const state = {
+      ...(origin ? { lightBookOrigin: origin } : {}),
+      ...(targetChapter !== undefined ? { lightBookChapter: targetChapter } : {}),
+    }
+    if (routeRef.current.section === 'read') history.replaceState(state, '', path)
+    else history.pushState(state, '', path)
     syncRoute()
+  }, [syncRoute])
+  const openDetail = useCallback((b: ShelfBook) => {
+    const path = bookPath + b.id
+    if (location.pathname === path && !location.hash) return
+    const current = routeRef.current.section
+    const origin = current === 'book' || current === 'read' ? getBrowseOrigin(history.state) ?? 'shelf' : current
+    if (current === 'book') history.replaceState({ lightBookOrigin: origin }, '', path)
+    else history.pushState({ lightBookOrigin: origin }, '', path)
+    syncRoute()
+  }, [syncRoute])
+  const backFromDetail = useCallback(() => {
+    if (getBrowseOrigin(history.state)) history.back()
+    else {
+      history.replaceState(null, '', shelfPath)
+      syncRoute()
+    }
   }, [syncRoute])
   const backFromReader = useCallback(() => {
     if (getReaderOrigin(history.state)) history.back()
@@ -439,6 +499,11 @@ export default function ReaderApp() {
     go(shelfPath)
     void loadShelf()
   }, [go, loadShelf])
+  const syncShelfBook = useCallback((book: ShelfBook) => {
+    setBooks(previous => [book, ...previous.filter(item => item.id !== book.id)]
+      .sort((a, b) => (b.readAt ?? b.addedAt).localeCompare(a.readAt ?? a.addedAt)))
+    void loadShelf()
+  }, [loadShelf])
   const addedOnline = useCallback((book: ShelfBook) => {
     const existed = booksRef.current.some(item => item.id === book.id)
     setBooks(previous => [book, ...previous.filter(item => item.id !== book.id)]
@@ -476,6 +541,10 @@ export default function ReaderApp() {
       }
       if (!isCurrent()) return
       setDeleteBook(null)
+      if (routeRef.current.section === 'book' && routeRef.current.id === target.id) {
+        history.replaceState(null, '', shelfPath)
+        syncRoute()
+      }
       void loadShelf()
     } catch (err) {
       if (!isCurrent() || isAbortError(err)) return
@@ -513,17 +582,19 @@ export default function ReaderApp() {
   </Suspense>
   if (route.section === 'read') return <>
     <Suspense fallback={<div className="reader-splash grid place-items-center"><Spinner className="size-5 text-primary" role="status" aria-label="正在打开阅读器" /></div>}>
-      <ReaderView key={JSON.stringify([route.id, user.id, session?.revision])} id={route.id} user={user} offline={offline} systemPalette={dark ? 'dark' : 'light'} back={backFromReader} backLabel={readerBackLabels[getReaderOrigin(history.state) ?? 'shelf']} expired={expire} downloads={downloads} downloadsOpen={downloadsOpen} openDownloads={openDownloads} />
+      <ReaderView key={JSON.stringify([route.id, user.id, session?.revision])} id={route.id} initialChapter={getReaderStartChapter(history.state)} user={user} offline={offline} systemPalette={dark ? 'dark' : 'light'} back={backFromReader} backLabel={readerBackLabels[getReaderOrigin(history.state) ?? 'shelf']} expired={expire} downloads={downloads} downloadsOpen={downloadsOpen} openDownloads={openDownloads} />
     </Suspense>
     {offlineModal}
   </>
+  const activeTab = route.section === 'book' ? getBrowseOrigin(history.state) ?? 'shelf' : route.section
+  const detailSummary = route.section === 'book' ? books.find(item => item.id === route.id) : undefined
   const discoverQuery = searchSeed ?? (route.section === 'search' ? route.query : undefined)
 
   return <div ref={shellCanvas} className="reader-shell" data-shell-theme={dark ? 'dark' : 'light'}>
     <header className="reader-header">
       <div className="reader-header-inner">
         <a className="reader-brand-link" href={homePath} onClick={event => followLocally(event, () => go(homePath))}><Mark /></a>
-        <ReaderTabs section={route.section} go={go} paths={paths} />
+        <ReaderTabs section={activeTab} inSubpage={route.section === 'book'} go={go} paths={paths} />
         <div className="reader-header-actions flex items-center gap-2">
           {offline && <Badge className="hidden sm:inline-flex" variant="secondary"><WifiOff />离线</Badge>}
           <Tooltip>
@@ -551,16 +622,24 @@ export default function ReaderApp() {
       </div>}
       <div className="reader-tab-stage">
         <div className="reader-tab-content" hidden={route.section !== 'home'} inert={route.section !== 'home'}>
-          <ReaderHome key={accountKey} books={books} offline={offline} open={open} discover={discover} onReadIntent={preloadReaderView} />
+          <ReaderHome key={accountKey} books={books} offline={offline} open={open} openDetail={openDetail} discover={discover} onReadIntent={preloadDetailView} />
         </div>
         <div className="reader-tab-content" hidden={route.section !== 'shelf'} inert={route.section !== 'shelf'}>
           <Shelf key={accountKey} books={books} loading={loading} offline={offline} error={shelfError} retry={retryShelf}
-            open={open} upload={openUpload} discover={discover} selectDelete={setDeleteBook} downloads={downloads} openDownloads={openDownloads} onReadIntent={preloadReaderView} />
+            open={open} openDetail={openDetail} upload={openUpload} discover={discover} selectDelete={setDeleteBook} downloads={downloads} openDownloads={openDownloads} onReadIntent={preloadDetailView} />
         </div>
         <div className="reader-tab-content" hidden={route.section !== 'search'} inert={route.section !== 'search'}>
           <Discover books={books} key={JSON.stringify([user.id, session?.revision ?? '', discoverQuery, searchSubmission])} initialQuery={discoverQuery} offline={offline}
-            add={addedOnline} expired={expire} />
+            add={addedOnline} openDetail={openDetail} expired={expire} />
         </div>
+        {route.section === 'book' && <div className="reader-tab-content">
+          <Suspense fallback={<div className="reader-workspace grid place-items-center py-20"><Spinner className="size-5 text-primary" role="status" aria-label="正在加载书籍详情" /></div>}>
+            <BookDetailView key={JSON.stringify([route.id, user.id, session?.revision ?? ''])} id={route.id} summary={detailSummary}
+              user={user} offline={offline} dark={dark} back={backFromDetail} backLabel={readerBackLabels[getBrowseOrigin(history.state) ?? 'shelf']}
+              read={open} onBookUpdated={syncShelfBook} selectDelete={setDeleteBook} downloads={downloads} openDownloads={openDownloads}
+              expired={expire} onReadIntent={preloadReaderView} />
+          </Suspense>
+        </div>}
       </div>
     </main>
     {upload && <Suspense fallback={null}><ImportBookDialog close={() => setUpload(false)} complete={added} expired={expire} /></Suspense>}

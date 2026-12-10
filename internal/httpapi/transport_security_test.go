@@ -184,6 +184,10 @@ func TestForwardedClientIPScansOnlyAuthoritativeSuffix(t *testing.T) {
 	if got := forwardedClientIP(tooManyTrusted, trusted); got.IsValid() {
 		t.Fatalf("too many trusted hops unexpectedly yielded %q", got)
 	}
+	withPort := []string{"198.51.100.15:43210, 10.55.0.3:8080"}
+	if got := forwardedClientIP(withPort, trusted).String(); got != "198.51.100.15" {
+		t.Fatalf("host:port hop got %q, want 198.51.100.15", got)
+	}
 }
 
 func TestLoginGuardDirectLoopbackBypassesSharedQuota(t *testing.T) {

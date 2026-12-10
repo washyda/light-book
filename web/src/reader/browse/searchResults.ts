@@ -12,13 +12,66 @@ export function shelfMatchKey(result: SearchResult) {
 export type ShelfMatch = { id: string; sources: Set<string> }
 export type SearchShelfStatus = 'ready' | 'update' | 'added'
 
+const formatChars = /\p{Cf}/gu
+const hanChar = /\p{Script=Han}/u
+const authorPrefixes = new Set(['作者', '作家', '著者', 'author', 'by'])
+const unknownAuthors = new Set(['', '未知', '佚名', '无名氏', '匿名', '未署名', '不详', '暂无', 'unknown', 'anonymous', '-', '—', '--', 'n/a'])
+
+function foldBookWords(value: string): string[] {
+  return value.normalize('NFKC').toLowerCase().replace(formatChars, '').trim().split(/\s+/).filter(Boolean)
+}
+
+function joinBookWords(words: string[]): string {
+  let out = ''
+  let previous = ''
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]
+    const chars = Array.from(word)
+    const first = chars[0] ?? ''
+    if (i > 0 && !(hanChar.test(previous) && hanChar.test(first))) out += ' '
+    out += word
+    previous = chars[chars.length - 1] ?? ''
+  }
+  return out
+}
+
+export function normalizeBookTitle(value: string): string {
+  const normalized = joinBookWords(foldBookWords(value))
+  if (normalized.startsWith('《') && normalized.endsWith('》')) {
+    return normalized.slice(1, -1).trim()
+  }
+  return normalized
+}
+
+export function normalizeBookAuthor(value: string): string {
+  let text = foldBookWords(value).join(' ')
+  const colon = text.indexOf(':')
+  if (colon >= 0) {
+    const prefix = text.slice(0, colon).replace(/\s+/g, '')
+    if (authorPrefixes.has(prefix)) text = text.slice(colon + 1).trim()
+  } else if (text.startsWith('by ')) {
+    text = text.slice(3)
+  }
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length > 1 && words[words.length - 1] === '著') words.pop()
+  const normalized = joinBookWords(words)
+  return unknownAuthors.has(normalized) ? '' : normalized
+}
+
+export function bookIdentityKey(title: string, author: string): string {
+  const normalizedTitle = normalizeBookTitle(title)
+  const normalizedAuthor = normalizeBookAuthor(author)
+  return normalizedTitle && normalizedAuthor ? JSON.stringify([normalizedTitle, normalizedAuthor]) : ''
+}
+
 export function searchShelfStatus(result: SearchResult, confirmed: Map<string, ShelfMatch>, shelfIds: Set<string>, onlineTitles: Set<string>): SearchShelfStatus {
   const key = shelfMatchKey(result)
   const match = key && confirmed.get(key)
   if (match && shelfIds.has(match.id)) {
     return result.variants.every(variant => match.sources.has(variant.sourceId)) ? 'added' : 'update'
   }
-  return knownAuthorGroup(result) && onlineTitles.has(JSON.stringify([result.title, result.author])) ? 'update' : 'ready'
+  const identity = knownAuthorGroup(result) ? bookIdentityKey(result.title, result.author) : ''
+  return identity && onlineTitles.has(identity) ? 'update' : 'ready'
 }
 
 // A late, better match can move ahead, but equal-ranked books stay in arrival

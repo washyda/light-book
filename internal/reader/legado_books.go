@@ -14,6 +14,14 @@ var errEmptyChapter = fmt.Errorf("%w：未能解析章节正文", ErrUnsupported
 // openLocation only accepts locations verified by openTicket or read from the
 // library's saved alternatives, and rechecks the current source rules and URL.
 func (e *Engine) openLocation(ctx context.Context, title, author string, loc bookLocation) (Book, error) {
+	return e.openLocationWithCache(ctx, title, author, loc, false)
+}
+
+func (e *Engine) openLocationFresh(ctx context.Context, title, author string, loc bookLocation) (Book, error) {
+	return e.openLocationWithCache(ctx, title, author, loc, true)
+}
+
+func (e *Engine) openLocationWithCache(ctx context.Context, title, author string, loc bookLocation, bypassCache bool) (Book, error) {
 	r, origin, err := e.load(loc.sourceID)
 	if err != nil {
 		return Book{}, err
@@ -23,9 +31,11 @@ func (e *Engine) openLocation(ctx context.Context, title, author string, loc boo
 		return Book{}, err
 	}
 	key := newCatalogCacheKey(loc.sourceID, u.String(), r)
-	if book, ok := e.catalogCache.get(key, time.Now()); ok {
-		book.Title, book.Author = title, author
-		return book, nil
+	if !bypassCache {
+		if book, ok := e.catalogCache.get(key, time.Now()); ok {
+			book.Title, book.Author = title, author
+			return book, nil
+		}
 	}
 	ctx, release, err := e.acquireDomainJob(ctx, u, isBackgroundSource(ctx))
 	if err != nil {

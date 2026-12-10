@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,8 @@ func (a *API) registerReader(mux *http.ServeMux, engine *reader.Engine) {
 
 func readerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, context.Canceled):
+		slog.Debug("读者服务请求已取消", "error", err)
 	case errors.Is(err, reader.ErrInvalid):
 		writeError(w, 400, err.Error())
 	case errors.Is(err, reader.ErrUnauthorized):

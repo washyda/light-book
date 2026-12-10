@@ -14,8 +14,42 @@ const workerIdleMs = 30_000
 const cleanTimeoutMs = 1500
 let sharedWorker: Worker | null = null
 let idleTimer = 0
+let headTimer = 0
+let headJobId = 0
 let nextJobId = 1
 const pendingJobs = new Map<number, PendingJob>()
+
+function clearHeadTimer() {
+  clearTimeout(headTimer)
+  headTimer = 0
+  headJobId = 0
+}
+
+function armHeadTimer() {
+  const next = pendingJobs.entries().next()
+  if (next.done) {
+    clearHeadTimer()
+    return
+  }
+  const [id] = next.value
+  if (headJobId === id && headTimer !== 0) return
+  clearTimeout(headTimer)
+  headJobId = id
+  // Only time the active head task so queued prefetch chapters do not trip a
+  // false timeout while waiting behind an earlier chapter on a slow device.
+  headTimer = window.setTimeout(() => {
+    headTimer = 0
+    headJobId = 0
+    const timedOut = pendingJobs.get(id)
+    if (!timedOut) {
+      armHeadTimer()
+      return
+    }
+    pendingJobs.delete(id)
+    timedOut.finish(timedOut.text)
+    restartWorkerForQueued()
+  }, cleanTimeoutMs)
+}
 
 function scheduleIdleDispose() {
   clearTimeout(idleTimer)
@@ -29,6 +63,7 @@ function scheduleIdleDispose() {
 }
 
 function resetWorker() {
+  clearHeadTimer()
   clearTimeout(idleTimer)
   if (sharedWorker) {
     sharedWorker.terminate()
@@ -40,6 +75,7 @@ function resetWorker() {
 }
 
 function restartWorkerForQueued() {
+  clearHeadTimer()
   clearTimeout(idleTimer)
   if (sharedWorker) {
     sharedWorker.terminate()
@@ -59,6 +95,7 @@ function restartWorkerForQueued() {
       job.finish(job.text)
     }
   }
+  armHeadTimer()
   scheduleIdleDispose()
 }
 
@@ -71,7 +108,9 @@ function getWorker(): Worker | null {
       const job = pendingJobs.get(data.id)
       if (!job) return
       pendingJobs.delete(data.id)
+      if (headJobId === data.id) clearHeadTimer()
       job.finish(data.text)
+      armHeadTimer()
       scheduleIdleDispose()
     }
     worker.onerror = () => {
@@ -96,7 +135,6 @@ export async function cleanChapter(book: BookDetail, chapter: Chapter, signal: A
   const text = await new Promise<string>((resolve, reject) => {
     let settled = false
     function cleanup() {
-      clearTimeout(timer)
       signal.removeEventListener('abort', cancel)
     }
     function cancel() {
@@ -115,21 +153,18 @@ export async function cleanChapter(book: BookDetail, chapter: Chapter, signal: A
       cleanup()
       resolve(value)
     }
-    // Keep pathological matches off the reading thread and bound the wait.
-    const timer = window.setTimeout(() => {
-      if (settled) return
-      // Terminate and reset the worker so a runaway regex never blocks future chapters.
-      if (pendingJobs.has(jobId)) resetWorker()
-      else finish(chapter.text)
-    }, cleanTimeoutMs)
     pendingJobs.set(jobId, { text: chapter.text, finish })
     signal.addEventListener('abort', cancel, { once: true })
     try {
       worker.postMessage({ id: jobId, text: chapter.text })
+      armHeadTimer()
     } catch (err) {
+      const isHead = pendingJobs.keys().next().value === jobId
       settled = true
       cleanup()
       pendingJobs.delete(jobId)
+      if (isHead) clearHeadTimer()
+      armHeadTimer()
       scheduleIdleDispose()
       reject(err)
     }

@@ -2,15 +2,47 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 type transportKey struct{}
+type shutdownContextKey struct{}
+
+var lastMissingForwardedWarn atomic.Int64
+
+const missingForwardedWarnInterval = 5 * time.Minute
+
+// WithShutdownContext attaches a context cancelled immediately when graceful
+// shutdown begins so streaming endpoints exit promptly while short writes drain.
+func WithShutdownContext(next http.Handler, shutdown context.Context) http.Handler {
+	if shutdown == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), shutdownContextKey{}, shutdown)))
+	})
+}
+
+func streamContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	shutdown, _ := ctx.Value(shutdownContextKey{}).(context.Context)
+	if shutdown == nil {
+		return ctx, func() {}
+	}
+	derived, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(shutdown, cancel)
+	return derived, func() {
+		stop()
+		cancel()
+	}
+}
 
 type requestTransport struct {
 	https              bool
@@ -74,9 +106,34 @@ func TrustedProxyMiddleware(next http.Handler, prefixes []netip.Prefix) http.Han
 		}
 		if addr := forwardedClientIP(forwardedFor, trusted); addr.IsValid() {
 			facts.client = addr
+		} else if len(protoValues) > 0 {
+			warnMissingForwardedClientIP(peer, len(forwardedFor) > 0)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), transportKey{}, facts)))
 	})
+}
+
+func warnMissingForwardedClientIP(peer netip.Addr, present bool) {
+	now := time.Now().UnixNano()
+	prev := lastMissingForwardedWarn.Load()
+	if prev != 0 && time.Duration(now-prev) < missingForwardedWarnInterval {
+		return
+	}
+	if !lastMissingForwardedWarn.CompareAndSwap(prev, now) {
+		return
+	}
+	slog.Warn("可信代理请求缺少有效的 X-Forwarded-For，客户端将回退共享代理限流桶", "peer", peer.String(), "header_present", present)
+}
+
+func parseForwardedAddr(raw string) (netip.Addr, bool) {
+	token := strings.TrimSpace(raw)
+	if addr, err := netip.ParseAddr(token); err == nil && addr.Zone() == "" {
+		return addr.Unmap(), true
+	}
+	if ap, err := netip.ParseAddrPort(token); err == nil && ap.Addr().Zone() == "" {
+		return ap.Addr().Unmap(), true
+	}
+	return netip.Addr{}, false
 }
 
 func forwardedClientIP(values []string, trusted []netip.Prefix) netip.Addr {
@@ -96,11 +153,10 @@ func forwardedClientIP(values []string, trusted []netip.Prefix) netip.Addr {
 			if bytes > 2048 || hops > 16 {
 				return netip.Addr{}
 			}
-			addr, err := netip.ParseAddr(strings.TrimSpace(last))
-			if err != nil || addr.Zone() != "" {
+			addr, ok := parseForwardedAddr(last)
+			if !ok {
 				return netip.Addr{}
 			}
-			addr = addr.Unmap()
 			if !trustedPeer(addr, trusted) {
 				return addr
 			}

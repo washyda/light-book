@@ -207,31 +207,37 @@ func (e *Engine) ShelfCover(ctx context.Context, s *Store, username, id string) 
 	if _, checked := e.covers.get(key); checked {
 		return nil, ErrNotFound
 	}
-	ctx = backgroundSourceContext(ctx)
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	docCtx, release, err := e.takeCoverSlot(ctx, bookURL)
+	bgCtx := backgroundSourceContext(ctx)
+	detailCtx, cancelDetail := context.WithTimeout(bgCtx, 6*time.Second)
+	docCtx, release, err := e.takeCoverSlot(detailCtx, bookURL)
 	if err != nil {
+		cancelDetail()
 		return nil, err
 	}
 	doc, current, err := e.document(docCtx, bookURL)
 	release()
 	if err != nil {
-		if ctx.Err() == nil {
+		timedOutOrCanceled := detailCtx.Err() != nil
+		cancelDetail()
+		if !timedOutOrCanceled {
 			e.covers.put(key, nil, 5*time.Minute)
 		}
 		return nil, ErrNotFound
 	}
-	address := coverFromDetail(ctx, doc, current, r)
+	address := coverFromDetail(detailCtx, doc, current, r)
+	cancelDetail()
 	if address == "" {
 		e.covers.put(key, nil, 30*time.Minute)
 		return nil, ErrNotFound
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE reader_books SET cover_url = ? WHERE id = ? AND source_revision = ? AND cover_url = '' AND user_id = (
-		SELECT id FROM reader_accounts WHERE username = ? AND enabled = 1)`, address, id, item.SourceRevision, username); err != nil {
+	saveCtx, cancelSave := context.WithTimeout(bgCtx, 3*time.Second)
+	_, err = s.db.ExecContext(saveCtx, `UPDATE reader_books SET cover_url = ? WHERE id = ? AND source_revision = ? AND cover_url = '' AND user_id = (
+		SELECT id FROM reader_accounts WHERE username = ? AND enabled = 1)`, address, id, item.SourceRevision, username)
+	cancelSave()
+	if err != nil {
 		return nil, err
 	}
-	return e.imageCover(ctx, address)
+	return e.imageCover(bgCtx, address)
 }
 
 func (e *Engine) imageCover(ctx context.Context, address string) ([]byte, error) {

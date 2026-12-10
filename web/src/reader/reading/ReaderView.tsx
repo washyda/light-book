@@ -17,6 +17,7 @@ import { APIError, errorText } from '@/api'
 import { cleanChapter, originalChapter } from './purification/cleanChapter'
 import { fetchReaderChapter, loadChapterContent, openReaderBook } from './chapterContent'
 import { saveLocalReaderProgress, syncReaderProgress } from '../progressSync'
+import { getReaderOrigin } from '../shell/readerRoutes'
 import { readerSessionRevision } from '../session/readerSession'
 import { ChapterReadAhead } from './chapterReadAhead'
 import { useDocumentCanvas } from '@/documentCanvas'
@@ -24,7 +25,7 @@ import { getOfflineGrant, saveOfflineChapter, saveRecentChapter } from '../offli
 import type { BookDownloads } from '../offline/bookDownloads'
 import { chapterMatches, sameBookVersion } from '../models'
 import type { BookDetail, Chapter, Progress, ReaderIdentity } from '../models'
-import { switchBookEdition } from './streamBookSources'
+import { refreshBookCatalog, switchBookEdition } from './streamBookSources'
 import PagedChapter from './PagedChapter'
 import type { PagedChapterHandle, PagedEntry, PageLayoutCache } from './PagedChapter'
 import ContinuousReader from './ContinuousReader'
@@ -82,8 +83,8 @@ function PhoneReaderAction({ icon: Icon, children, next, ...props }: ComponentPr
   </Button>
 }
 
-export default function ReaderView({ id, user, offline, systemPalette, back, backLabel = '返回书架', expired, downloads, downloadsOpen, openDownloads }: {
-  id: string; user: ReaderIdentity; offline: boolean; systemPalette: SystemReadingPalette; back: () => void; backLabel?: string; expired: () => void
+export default function ReaderView({ id, initialChapter, user, offline, systemPalette, back, backLabel = '返回书架', expired, downloads, downloadsOpen, openDownloads }: {
+  id: string; initialChapter?: number; user: ReaderIdentity; offline: boolean; systemPalette: SystemReadingPalette; back: () => void; backLabel?: string; expired: () => void
   downloads: BookDownloads; downloadsOpen: boolean; openDownloads: () => void
 }) {
   const [book, setBook] = useState<BookDetail | null>(null)
@@ -189,8 +190,14 @@ export default function ReaderView({ id, user, offline, systemPalette, back, bac
     persist(progress.current, true)
   }, [persist])
 
+  const initialChapterRef = useRef(initialChapter)
+  const consumedInitialChapter = useRef(false)
   const latestFlush = useRef(flush)
-  useLayoutEffect(() => { latestFlush.current = flush }, [flush])
+  const latestPersist = useRef(persist)
+  useLayoutEffect(() => {
+    latestFlush.current = flush
+    latestPersist.current = persist
+  }, [flush, persist])
 
   const canPersistAnchor = useCallback(
     () => readerSessionRevision() === revision && getOfflineGrant()?.user.id === user.id,
@@ -205,11 +212,25 @@ export default function ReaderView({ id, user, offline, systemPalette, back, bac
       if (!active) return
       setPresentedAhead(undefined)
       setAvailableOffline(result.indices ?? noCachedChapters)
+      const requested = !consumedInitialChapter.current ? initialChapterRef.current : undefined
+      consumedInitialChapter.current = true
+      const validRequested = requested !== undefined && requested >= 0 && requested < result.book.chapters &&
+        (!result.indices || result.indices.includes(requested))
+      if (requested !== undefined) {
+        const origin = getReaderOrigin(history.state)
+        history.replaceState(origin ? { lightBookOrigin: origin } : null, '', location.pathname + location.search + location.hash)
+      }
       const resume = progress.current && (progress.current.sourceRevision ?? 0) === (result.book.sourceRevision ?? 0)
         ? progress.current : result.book.progress
       const closest = result.indices?.reduce((best, i) => Math.abs(i - resume.chapter) < Math.abs(best - resume.chapter) ? i : best, result.indices[0])
-      const chapterIndex = closest ?? resume.chapter
-      dest.current = chapterIndex === resume.chapter ? resume.position : 0
+      const chapterIndex = validRequested ? requested : (closest ?? resume.chapter)
+      dest.current = validRequested ? 0 : (chapterIndex === resume.chapter ? resume.position : 0)
+      if (validRequested) {
+        const chosen: Progress = { chapter: chapterIndex, position: 0, sourceRevision: result.book.sourceRevision }
+        progress.current = chosen
+        pendingPosition.current = false
+        latestPersist.current(chosen)
+      }
       setPageStart(dest.current)
       setBoundaryLanding(false)
       setChapter(chapterIndex)
@@ -600,6 +621,49 @@ export default function ReaderView({ id, user, offline, systemPalette, back, bac
     }
   }
 
+  async function refreshCatalog() {
+    if (!book || switching.current) return
+    const controller = new AbortController()
+    switchRequest.current = controller
+    switching.current = true
+    const resume = progress.current ?? { chapter, position: dest.current }
+    try {
+      const { changed, added, ...updated } = await refreshBookCatalog(book, resume, controller.signal)
+      if (controller.signal.aborted) return
+      if (!changed) {
+        toast.success('目录已是最新', { description: `共 ${updated.chapters} 章` })
+        return
+      }
+      const position = { ...updated.progress, sourceRevision: updated.sourceRevision ?? 0 }
+      singleSave.current?.abort()
+      readAhead?.clear()
+      void downloads.remove(id, updated.sourceRevision).catch(() => { void downloads.refresh() })
+      const opening = await fetchReaderChapter(updated, position.chapter, controller.signal).catch(() => null)
+      if (controller.signal.aborted) return
+      setPresentedAhead(opening ? { book: updated, chapter: position.chapter } : undefined)
+      progress.current = position
+      pendingPosition.current = false
+      dest.current = position.position
+      setPageStart(position.position)
+      setBoundaryLanding(false)
+      setPage(noPages)
+      setDirection(undefined)
+      setPercent(position.position)
+      setBook(updated)
+      setChapter(position.chapter)
+      setContent(opening)
+      setChapterError('')
+      setUsingCache(false)
+      setSourcePicker(false)
+      toast.success('目录已更新', { description: added > 0 ? `新增 ${added} 章，共 ${updated.chapters} 章` : `共 ${updated.chapters} 章` })
+    } finally {
+      if (switchRequest.current === controller) {
+        switchRequest.current = null
+        switching.current = false
+      }
+    }
+  }
+
   const totalProgress = book && book.chapters > 0
     ? Math.min(100, Math.max(0, (chapter + percent) / book.chapters * 100))
     : 0
@@ -808,7 +872,7 @@ export default function ReaderView({ id, user, offline, systemPalette, back, bac
     {sourcePicker && book?.format === '在线' && !offline && <Suspense fallback={null}>
       <BookSourceDialog key={book.sourceRevision ?? 0} book={book} cached={cachedIndices.length > 0} theme={palette}
         expired={expired} close={() => setSourcePicker(false)}
-        restoreFocus={() => phone ? restoreReadingFocus() : sourceTrigger.current?.focus()} switchTo={switchSource} />
+        restoreFocus={() => phone ? restoreReadingFocus() : sourceTrigger.current?.focus()} switchTo={switchSource} refreshCurrent={refreshCatalog} />
     </Suspense>}
     {tocMounted && <Suspense fallback={null}>
       <ReaderContents open={toc} onOpenChange={setToc} titles={book?.titles ?? []} chapter={chapter} cachedIndices={readableIndices}

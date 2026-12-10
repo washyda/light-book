@@ -100,12 +100,19 @@ func run() error {
 	defer stop()
 	reqCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
+	streamCtx, cancelStreams := context.WithCancel(context.Background())
+	defer cancelStreams()
+	handler := httpapi.WithShutdownContext(
+		localIngress(httpapi.NewWithSourceHealth(store, syncer, accounts, web.Assets(), adminPassword, engine, checks, adminSessions)),
+		streamCtx,
+	)
 	server := &http.Server{
-		Addr: addr, Handler: localIngress(httpapi.NewWithSourceHealth(store, syncer, accounts, web.Assets(), adminPassword, engine, checks, adminSessions)),
+		Addr: addr, Handler: handler,
 		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second,
 		WriteTimeout: 75 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
+	server.RegisterOnShutdown(cancelStreams)
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -146,11 +153,12 @@ func run() error {
 		}
 		return err
 	case <-ctx.Done():
-		cancelRequests()
+		cancelStreams()
 		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err := server.Shutdown(timeout)
 		if err != nil {
+			cancelRequests()
 			_ = server.Close()
 		}
 		return err

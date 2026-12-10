@@ -26,6 +26,10 @@ func registerWeb(mux *http.ServeMux, assets fs.FS) {
 	mux.HandleFunc("GET /{$}", shell)
 	mux.HandleFunc("GET /index.html", shell)
 	mux.HandleFunc("GET /admin", shell)
+	mux.HandleFunc("GET /admin/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin", http.StatusFound)
+	})
+	mux.HandleFunc("GET /book/{id}", shell)
 	mux.HandleFunc("GET /read/{id}", shell)
 	if assets != nil {
 		mux.HandleFunc("GET /{pwa}", func(w http.ResponseWriter, r *http.Request) {
@@ -44,20 +48,24 @@ func registerWeb(mux *http.ServeMux, assets fs.FS) {
 			}
 			http.ServeFileFS(w, r, assets, name)
 		})
-		mux.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
-			file := r.PathValue("file")
-			target := "assets/" + file
-			if file == "" || strings.Contains(file, "/") || strings.HasPrefix(file, ".") || !fs.ValidPath(target) {
-				http.NotFound(w, r)
-				return
+		serveStaticDir := func(dir, cacheControl string) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				file := r.PathValue("file")
+				target := dir + "/" + file
+				if file == "" || strings.Contains(file, "/") || strings.HasPrefix(file, ".") || !fs.ValidPath(target) {
+					http.NotFound(w, r)
+					return
+				}
+				info, err := fs.Stat(assets, target)
+				if err != nil || !info.Mode().IsRegular() {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Cache-Control", cacheControl)
+				http.ServeFileFS(w, r, assets, target)
 			}
-			info, err := fs.Stat(assets, target)
-			if err != nil || !info.Mode().IsRegular() {
-				http.NotFound(w, r)
-				return
-			}
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			http.ServeFileFS(w, r, assets, target)
-		})
+		}
+		mux.HandleFunc("GET /assets/{file}", serveStaticDir("assets", "public, max-age=31536000, immutable"))
+		mux.HandleFunc("GET /licenses/{file}", serveStaticDir("licenses", "no-cache"))
 	}
 }

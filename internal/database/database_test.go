@@ -84,7 +84,13 @@ func TestOpenReadOnlyAndAdminSessionsReadDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ro.Close()
-	var wait, queryOnly int
+	var wait, queryOnly, rwTempStore, roTempStore int
+	if err := rw.QueryRow("PRAGMA temp_store").Scan(&rwTempStore); err != nil || rwTempStore != 2 {
+		t.Fatalf("rw temp_store = %d, %v", rwTempStore, err)
+	}
+	if err := ro.QueryRow("PRAGMA temp_store").Scan(&roTempStore); err != nil || roTempStore != 2 {
+		t.Fatalf("ro temp_store = %d, %v", roTempStore, err)
+	}
 	if err := ro.QueryRow("PRAGMA busy_timeout").Scan(&wait); err != nil || wait != 5000 {
 		t.Fatalf("busy_timeout = %d, %v", wait, err)
 	}

@@ -28,7 +28,7 @@ export default defineConfig({
       navigateFallback: '/index.html',
       // Offline navigation is limited to the reader shell. In particular,
       // admin pages and APIs must never fall back to cached app content.
-      navigateFallbackAllowlist: [/^\/(?:index\.html|read\/[a-f0-9]{32})?(?:\?.*)?$/],
+      navigateFallbackAllowlist: [/^\/(?:index\.html|(?:book|read)\/[a-f0-9]{32})?(?:\?.*)?$/],
       cleanupOutdatedCaches: true,
       clientsClaim: true,
     },

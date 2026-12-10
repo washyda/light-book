@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -432,6 +433,10 @@ func observeHealth(old storedHealth, at time.Time, o HealthObservation) (storedH
 }
 
 func (s *Store) RecordHealth(id, revision string, at time.Time, o HealthObservation) (SourceHealth, error) {
+	return s.RecordHealthContext(context.Background(), id, revision, at, o)
+}
+
+func (s *Store) RecordHealthContext(ctx context.Context, id, revision string, at time.Time, o HealthObservation) (SourceHealth, error) {
 	if at.IsZero() {
 		return SourceHealth{}, ErrInvalidHealthObservation
 	}
@@ -471,7 +476,7 @@ func (s *Store) RecordHealth(id, revision string, at time.Time, o HealthObservat
 	if err != nil {
 		return SourceHealth{}, err
 	}
-	if _, err := s.db.Exec(`
+	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO catalog_source_health (source_id, revision, record) VALUES (?, ?, ?)
 		ON CONFLICT (source_id) DO UPDATE SET revision=excluded.revision, record=excluded.record`,
 		id, revision, string(data)); err != nil {

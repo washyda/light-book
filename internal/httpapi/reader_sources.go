@@ -124,13 +124,44 @@ func (a *API) registerReaderSources(mux *http.ServeMux, s *reader.Store, engine 
 		}
 		a.limitReaderTask("switch-source:", "当前账号正在切换书源", switchSource)(w, r, u)
 	}))
+	mux.HandleFunc("POST /api/v1/reader/books/{id}/refresh", a.user(func(w http.ResponseWriter, r *http.Request, u reader.Account) {
+		var in struct {
+			SourceRevision *int64   `json:"sourceRevision"`
+			Chapter        *int     `json:"chapter"`
+			Position       *float64 `json:"position"`
+		}
+		if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
+			if !readInput(w, r, &in, 1024) {
+				return
+			}
+		}
+		var progress *reader.Progress
+		if in.Chapter != nil || in.Position != nil {
+			if in.Chapter == nil || in.Position == nil {
+				readerError(w, reader.ErrInvalid)
+				return
+			}
+			progress = &reader.Progress{Chapter: *in.Chapter, Position: *in.Position}
+		}
+		refreshCatalog := func(w http.ResponseWriter, r *http.Request, u reader.Account) {
+			result, err := engine.RefreshBookCatalog(r.Context(), s, u.Username, r.PathValue("id"), in.SourceRevision, progress)
+			if err != nil {
+				readerError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, result)
+		}
+		a.limitReaderTask("switch-source:", "当前账号正在更新目录或切换书源", refreshCatalog)(w, r, u)
+	}))
 }
 
 func (a *API) readerSourcesStream(w http.ResponseWriter, r *http.Request, u reader.Account, s *reader.Store, engine *reader.Engine, refresh bool) {
+	ctx, cancel := streamContext(r.Context())
+	defer cancel()
 	encoder := json.NewEncoder(w)
 	controller := http.NewResponseController(w)
 	committed := false
-	err := engine.StreamBookSources(r.Context(), s, u.Username, u.ID, r.PathValue("id"), refresh, func(update reader.BookSourceUpdate) error {
+	err := engine.StreamBookSources(ctx, s, u.Username, u.ID, r.PathValue("id"), refresh, func(update reader.BookSourceUpdate) error {
 		if !committed {
 			w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -144,7 +175,7 @@ func (a *API) readerSourcesStream(w http.ResponseWriter, r *http.Request, u read
 		_ = controller.SetWriteDeadline(time.Now().Add(35 * time.Second))
 		return controller.Flush()
 	})
-	if err != nil && !committed && r.Context().Err() == nil {
+	if err != nil && !committed && ctx.Err() == nil {
 		readerError(w, err)
 	}
 }

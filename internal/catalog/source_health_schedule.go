@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -35,6 +36,10 @@ func (s *Store) SourceHealthBatchStartedAt() (time.Time, error) {
 // maxClockSkew is reclaimed to recover from backward wall-clock jumps.
 // A declined claim returns the saved start time, so callers can reschedule.
 func (s *Store) ClaimSourceHealthBatch(now time.Time, interval time.Duration) (lastStart time.Time, claimed bool, err error) {
+	return s.ClaimSourceHealthBatchContext(context.Background(), now, interval)
+}
+
+func (s *Store) ClaimSourceHealthBatchContext(ctx context.Context, now time.Time, interval time.Duration) (lastStart time.Time, claimed bool, err error) {
 	if now.IsZero() || interval <= 0 {
 		return time.Time{}, false, errors.New("无效的定时复检时间或间隔")
 	}
@@ -46,12 +51,12 @@ func (s *Store) ClaimSourceHealthBatch(now time.Time, interval time.Duration) (l
 		return time.Time{}, false, errors.New("定时复检时间超出范围")
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("开启定时复检事务: %w", err)
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec(`
+	result, err := tx.ExecContext(ctx, `
 		INSERT INTO catalog_source_health_batch (id, started_at_ns) VALUES (1, ?)
 		ON CONFLICT (id) DO UPDATE SET started_at_ns=excluded.started_at_ns
 		WHERE catalog_source_health_batch.started_at_ns <= ?
@@ -66,7 +71,7 @@ func (s *Store) ClaimSourceHealthBatch(now time.Time, interval time.Duration) (l
 	if changed > 0 {
 		lastStart = now
 	} else {
-		lastStart, err = scanSourceHealthBatchStart(tx.QueryRow(readSourceHealthBatchStart))
+		lastStart, err = scanSourceHealthBatchStart(tx.QueryRowContext(ctx, readSourceHealthBatchStart))
 		if err != nil {
 			return time.Time{}, false, err
 		}

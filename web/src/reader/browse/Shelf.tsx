@@ -1,5 +1,5 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react'
-import { BookOpen, Check, ChevronRight, CloudDownload, Download, Ellipsis, FileInput, Trash2, WifiOff } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, CloudDownload, Download, Ellipsis, FileInput, Info, Trash2, WifiOff } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -23,6 +23,7 @@ type ShelfProps = {
   error: string
   retry: () => void
   open: (book: ShelfBook) => void
+  openDetail: (book: ShelfBook) => void
   upload: () => void
   discover: (keyword?: string) => void
   selectDelete: (book: ShelfBook) => void
@@ -42,12 +43,13 @@ type ShelfRowProps = {
   job: DownloadJob | undefined
   startDownload: BookDownloads['start']
   open: (book: ShelfBook) => void
+  openDetail: (book: ShelfBook) => void
   openDownloads: () => void
   selectDelete: (book: ShelfBook) => void
   onReadIntent?: () => void
 }
 
-const ShelfRow = memo(function ShelfRow({ book, offline, cached, job, startDownload, open, openDownloads, selectDelete, onReadIntent }: ShelfRowProps) {
+const ShelfRow = memo(function ShelfRow({ book, offline, cached, job, startDownload, open, openDetail, openDownloads, selectDelete, onReadIntent }: ShelfRowProps) {
   const cacheCount = cached && sameBookVersion(book, cached.book) ? cached.chapters.length : 0
   const downloading = job?.state === 'queued' || job?.state === 'running'
   const completeCache = cacheCount > 0 && cacheCount === book.chapters
@@ -55,7 +57,7 @@ const ShelfRow = memo(function ShelfRow({ book, offline, cached, job, startDownl
   const progress = readingProgress(book)
   const chapterLabel = book.readAt ? '第 ' + (book.progress.chapter + 1) + ' 章' : '未开始'
   return <li className="shelf-list-row">
-    <Button variant="ghost" className="shelf-book-link" aria-label={'阅读 ' + book.title} onHoverStart={onReadIntent} onFocus={onReadIntent} onClick={() => open(book)}>
+    <Button variant="ghost" className="shelf-book-link" aria-label={'查看 ' + book.title + ' 详情'} onHoverStart={onReadIntent} onFocus={onReadIntent} onClick={() => openDetail(book)}>
       <BookCover title={book.title} author={book.author} className="shelf-row-cover" />
       <span className="shelf-book-copy">
         <span className="shelf-book-name" title={book.title}>{book.title}</span>
@@ -78,7 +80,8 @@ const ShelfRow = memo(function ShelfRow({ book, offline, cached, job, startDownl
     <DropdownMenu>
       <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="shelf-row-more" aria-label={'更多 ' + book.title}><Ellipsis /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="reader-list-popover">
-        <DropdownMenuItem onSelect={() => open(book)}><BookOpen />阅读</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => open(book)}><BookOpen />{book.readAt ? '继续阅读' : '开始阅读'}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openDetail(book)}><Info />书籍详情</DropdownMenuItem>
         {!offline && cacheCount < book.chapters && <DropdownMenuItem onSelect={() => {
           void startDownload(book).catch(err => toast.error('无法开始下载', { description: errorText(err) }))
           openDownloads()
@@ -91,7 +94,7 @@ const ShelfRow = memo(function ShelfRow({ book, offline, cached, job, startDownl
   </li>
 })
 
-export default memo(function Shelf({ books, loading, offline, error, retry, open, upload, discover, selectDelete, downloads, openDownloads, onReadIntent }: ShelfProps) {
+export default memo(function Shelf({ books, loading, offline, error, retry, open, openDetail, upload, discover, selectDelete, downloads, openDownloads, onReadIntent }: ShelfProps) {
   const current = useMemo(() => books.find(book => book.readAt), [books])
   const [keyword, setKeyword] = useState('')
   const deferredKeyword = useDeferredValue(keyword)
@@ -119,7 +122,7 @@ export default memo(function Shelf({ books, loading, offline, error, retry, open
       <ul className="shelf-list-surface" role="list" aria-labelledby="shelf-all-heading">
         {visibleBooks.map(book => <ShelfRow key={book.id} book={book} offline={offline}
           cached={downloads.items[book.id]} job={downloads.jobs[book.id]} startDownload={downloads.start}
-          open={open} openDownloads={openDownloads} selectDelete={selectDelete} onReadIntent={onReadIntent} />)}
+          open={open} openDetail={openDetail} openDownloads={openDownloads} selectDelete={selectDelete} onReadIntent={onReadIntent} />)}
       </ul>
     </section> : needle && books.length ? <div className="shelf-quiet-state" role="status">
       <p>书架中没有匹配的书籍</p><Button variant="link" onPress={() => setKeyword('')}>清除筛选</Button>

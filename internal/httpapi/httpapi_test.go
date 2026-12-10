@@ -202,18 +202,20 @@ func TestServingPWAShellAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	assets := fstest.MapFS{
-		"index.html":           {Data: []byte("shell proof")},
-		"sw.js":                {Data: []byte("worker proof")},
-		"favicon.ico":          {Data: []byte("icon proof")},
-		"icon-apple-touch.png": {Data: []byte("touch icon proof")},
-		"manifest.webmanifest": {Data: []byte(`{"id":"/"}`)},
-		"assets/app-123.js":    {Data: []byte("asset proof")},
-		"assets/.hidden.js":    {Data: []byte("secret")},
-		"assets/sub":           {Mode: fs.ModeDir | 0755},
+		"index.html":                      {Data: []byte("shell proof")},
+		"sw.js":                           {Data: []byte("worker proof")},
+		"favicon.ico":                     {Data: []byte("icon proof")},
+		"icon-apple-touch.png":            {Data: []byte("touch icon proof")},
+		"manifest.webmanifest":            {Data: []byte(`{"id":"/"}`)},
+		"assets/app-123.js":               {Data: []byte("asset proof")},
+		"assets/.hidden.js":               {Data: []byte("secret")},
+		"assets/sub":                      {Mode: fs.ModeDir | 0755},
+		"licenses/legado-clean-rules.txt": {Data: []byte("license proof")},
+		"licenses/.secret.txt":            {Data: []byte("hidden license")},
 	}
 	h := newTestRouter(t, db, store, catalog.NewSyncer(store), nil, assets, "")
-	for _, path := range []string{"/", "/index.html", "/admin", "/read/test", "/sw.js", "/favicon.ico", "/icon-apple-touch.png",
-		"/manifest.webmanifest", "/assets/app-123.js"} {
+	for _, path := range []string{"/", "/index.html", "/admin", "/book/test", "/read/test", "/sw.js", "/favicon.ico", "/icon-apple-touch.png",
+		"/manifest.webmanifest", "/assets/app-123.js", "/licenses/legado-clean-rules.txt"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+path, nil))
 		if w.Code != 200 {
@@ -231,12 +233,17 @@ func TestServingPWAShellAndOrigin(t *testing.T) {
 			t.Fatalf("hashed asset was not served as immutable: %+v", w.Result())
 		}
 	}
-	for _, blocked := range []string{"/assets/.hidden.js", "/assets/sub", "/assets/missing.js"} {
+	for _, blocked := range []string{"/assets/.hidden.js", "/assets/sub", "/assets/missing.js", "/licenses/.secret.txt", "/licenses/missing.txt"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+blocked, nil))
 		if w.Code != http.StatusNotFound || w.Header().Get("Cache-Control") != "" {
 			t.Fatalf("%s returned %d with Cache-Control %q", blocked, w.Code, w.Header().Get("Cache-Control"))
 		}
+	}
+	adminSlash := httptest.NewRecorder()
+	h.ServeHTTP(adminSlash, httptest.NewRequest("GET", "http://localhost/admin/", nil))
+	if adminSlash.Code != http.StatusFound || adminSlash.Header().Get("Location") != "/admin" {
+		t.Fatalf("/admin/ returned %d Location=%q", adminSlash.Code, adminSlash.Header().Get("Location"))
 	}
 	for _, host := range []string{"localhost", "rebinding.example"} {
 		r := httptest.NewRequest("POST", "http://"+host+"/api/v1/admin/sources", nil)

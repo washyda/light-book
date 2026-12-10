@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -185,6 +186,8 @@ func queryFilter(q url.Values) (catalog.Filter, error) {
 func replyErr(w http.ResponseWriter, err error) {
 	var invalid *catalog.InvalidError
 	switch {
+	case errors.Is(err, context.Canceled):
+		slog.Debug("管理请求已取消", "error", err)
 	case errors.As(err, &invalid):
 		writeError(w, 400, invalid.Error())
 	case errors.Is(err, catalog.ErrNotFound):
