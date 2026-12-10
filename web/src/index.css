@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@theme inline {
+  --font-sans: Inter, "Noto Sans SC Variable", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root {
+  color-scheme: light;
+  --background: #fafaf8;
+  --foreground: #202521;
+  --surface: #fff;
+  --surface-secondary: #f1f3ef;
+  --surface-tertiary: #e8ebe6;
+  --surface-hover: #f5f7f3;
+  --overlay: #fff;
+  --muted: #5c635d;
+  --accent: #365f49;
+  --accent-foreground: #fff;
+  --accent-soft: #edf2ed;
+  --accent-soft-foreground: var(--accent);
+  --accent-soft-hover: #e2ebe3;
+  --accent-strong: #dce8dd;
+  --default: #f1f3ef;
+  --default-foreground: var(--foreground);
+  --default-hover: #e8ece6;
+  --border: #e4e6e0;
+  --border-subtle: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --separator: var(--border);
+  --separator-secondary: var(--border);
+  --separator-tertiary: var(--border);
+  --focus: #6b8b78;
+  --field-background: var(--surface);
+  --field-border: #d5dbd4;
+  --field-border-width: 1px;
+  --field-radius: .875rem;
+  --field-shadow: 0 0 0 transparent;
+  --surface-shadow: none;
+  --shadow-xs: 0 1px 3px #18241c12, 0 1px 1px #18241c08;
+  --shadow-sm: 0 3px 12px #16271b0d, 0 1px 2px #16271b08;
+  --shadow-md: 0 8px 28px #18291d16, 0 2px 6px #18291d0a;
+  --shadow-lg: 0 18px 48px #111d1424, 0 4px 12px #111d140e;
+  --overlay-shadow: var(--shadow-lg);
+  --skeleton-animation: shimmer;
+  --danger: #a23934;
+  --danger-foreground: #fff;
+  --warning: #8a561e;
+  --success: var(--accent);
+  --success-foreground: #fff;
+  --radius: .5rem;
+
+  /* Unified shape & motion design tokens */
+  --radius-xs: 8px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  --ease-out-expo: cubic-bezier(.22, 1, .36, 1);
+  --ease-out-quart: cubic-bezier(.25, 1, .5, 1);
+  --ease-in-out-sine: cubic-bezier(.37, 0, .63, 1);
+  --ease-spring-soft: cubic-bezier(.22, 1.08, .36, 1);
+  --ease-in-quad: cubic-bezier(.4, 0, 1, 1);
+
+  --dur-fast: 150ms;
+  --dur-base: 240ms;
+  --dur-slow: 360ms;
+  --dur-page: 420ms;
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--overlay);
+  --popover-foreground: var(--foreground);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-foreground);
+  --secondary: var(--surface-secondary);
+  --secondary-foreground: var(--foreground);
+  --muted-foreground: var(--muted);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--danger-foreground);
+  --input: var(--field-border);
+  --ring: var(--focus);
+  --canvas: var(--background);
+  --line: var(--border);
+  --ink: var(--foreground);
+  --accent-subtle: var(--accent-soft);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html {
+    @apply font-sans;
+    background-color: var(--document-canvas, var(--background));
+  }
+  body {
+    @apply text-foreground;
+    background-color: var(--document-canvas, var(--background));
+    margin: 0;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:enabled, [role="button"] { cursor: pointer; }
+}
+
+.ios-top-edge-sample { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  :root:has(#root:empty, .reader-splash) {
+    color-scheme: dark;
+    --document-canvas: #1b1c1f;
+    --reader-canvas: var(--document-canvas);
+    --reader-ink: #ededf0;
+  }
+}
+
+/* iOS can sample the color of a fixed top edge instead of drawing its own
+   scroll blur. Clip to the empty text so the sampling element paints nothing. */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  @media (max-width: 42em), (pointer: coarse) and (max-height: 31em) and (orientation: landscape) {
+    html[data-ios-home-screen] > body > .ios-top-edge-sample {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      height: 11px;
+      z-index: 2147483647;
+      pointer-events: none;
+      background-color: inherit;
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+  }
+}
+
+.app-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  color: var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="button"] {
+    transition:
+      background-color var(--dur-fast) var(--ease-out-quart),
+      border-color var(--dur-fast) var(--ease-out-quart),
+      color var(--dur-fast) var(--ease-out-quart),
+      transform var(--dur-fast) var(--ease-out-expo),
+      box-shadow var(--dur-fast) var(--ease-out-quart),
+      opacity var(--dur-fast) var(--ease-out-quart);
+  }
+  [data-slot="button"]:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(.975);
+  }
+  /* Subtle, consistent entrance for dialogs, popovers, dropdowns and alerts */
+  [data-slot="popover-content"][data-entering="true"],
+  [data-slot="dropdown-menu-content"][data-entering="true"] {
+    animation: lb-popover-in var(--dur-fast) var(--ease-out-expo) both;
+  }
+}
+
+@keyframes lb-popover-in {
+  from { opacity: 0; transform: scale(.97) translateY(-2px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

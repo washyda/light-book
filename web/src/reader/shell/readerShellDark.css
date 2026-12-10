@@ -1,0 +1,65 @@
+/* Scope reader chrome and its portalled menus without recoloring the admin UI
+   or replacing the selected paper theme inside a book. */
+:root:has(.reader-shell[data-shell-theme="dark"], .auth-surface[data-auth-theme="dark"]) {
+  color-scheme: dark;
+  --background: #191a1d;
+  --foreground: #ededf0;
+  --surface: #232428;
+  --surface-secondary: #27282d;
+  --surface-tertiary: #303238;
+  --surface-hover: #2c2e35;
+  --overlay: #25262b;
+  --overlay-foreground: var(--foreground);
+  --muted: #aaaeb8;
+  --default: #2b2d33;
+  --default-foreground: var(--foreground);
+  --default-hover: #353840;
+  --border: #3c3e45;
+  --border-subtle: #ffffff12;
+  --accent: #bbc7e0;
+  --accent-foreground: #202632;
+  --accent-hover: #d0daee;
+  --accent-soft: #2b323f;
+  --accent-soft-foreground: var(--accent);
+  --accent-soft-hover: #364156;
+  --accent-strong: #323c4e;
+  --focus: #aab9da;
+  --field-background: #24262b;
+  --field-foreground: var(--foreground);
+  --field-border: #444650;
+  --shadow-xs: 0 1px 3px #00000040;
+  --shadow-sm: 0 3px 12px #00000048;
+  --shadow-md: 0 10px 30px #0000005c;
+  --shadow-lg: 0 18px 48px #00000078;
+  --overlay-shadow: var(--shadow-lg);
+  --danger: #f4ada9;
+  --danger-foreground: #2e191b;
+  --danger-soft: #482c31;
+  --danger-soft-foreground: #f8bcb8;
+  --danger-soft-hover: #593239;
+  --reader-ink: var(--foreground);
+  --reader-muted: var(--muted);
+  --reader-wash: var(--surface-tertiary);
+  --reader-accent: var(--accent);
+}
+.reader-shell[data-shell-theme="dark"] {
+  --reader-glass: #1b1c1f;
+  --reader-nav-surface: #2e3036;
+  --reader-selection: #41434b;
+  color: var(--reader-ink);
+}
+.reader-shell[data-shell-theme="dark"] .reader-update,
+.reader-shell[data-shell-theme="dark"] .literary-glyph,
+.reader-shell[data-shell-theme="dark"] .shelf-page-heading .shelf-import-action,
+.reader-shell[data-shell-theme="dark"] .discover-list-surface .discover-add--compact {
+  background: var(--default);
+}
+.reader-shell[data-shell-theme="dark"] .shelf-page-heading .shelf-import-action:hover,
+.reader-shell[data-shell-theme="dark"] .shelf-list-row .shelf-row-more:hover,
+.reader-shell[data-shell-theme="dark"] .shelf-list-row .shelf-book-link:active,
+.reader-shell[data-shell-theme="dark"] .discover-result-details .discover-variants:hover,
+.reader-shell[data-shell-theme="dark"] .discover-list-surface .discover-add--compact[data-add-state="ready"]:enabled:hover {
+  background: var(--default-hover);
+}
+:root:has(.reader-shell[data-shell-theme="dark"]) .download-storage { background: var(--surface-tertiary); }
+:root:has(.reader-shell[data-shell-theme="dark"]) .download-row + .download-row { border-color: var(--border-subtle); }

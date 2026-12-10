@@ -1,0 +1,70 @@
+.reading-screen[data-desktop-reading] .reading-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px clamp(12px, 2.5vw, 40px);
+  background: var(--reading-chrome);
+  border-bottom: 1px solid var(--reading-rule);
+}
+.reading-screen[data-desktop-reading] .reading-toolbar {
+  flex: 1 1 24rem;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+.reading-screen[data-desktop-reading] .reading-rail-info {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  color: var(--reading-muted);
+  font-size: .75rem;
+}
+.reading-screen[data-desktop-reading] .reading-rail-info > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.reading-screen[data-desktop-reading] .reading-rail-info > span:not(:last-child) { display: none; }
+.reading-screen[data-desktop-reading] .reading-rail-info p { color: var(--reading-ink); font-weight: 650; font-size: .95rem; }
+.reading-screen[data-desktop-reading] .reading-action-group { background: transparent; }
+.reading-screen[data-desktop-reading] .reading-action-group .reader-tool {
+  width: auto;
+  padding-inline: 10px;
+  gap: 6px;
+  border-radius: 10px;
+}
+.reading-screen[data-desktop-reading] .reading-rail-label { display: inline; }
+.reading-screen[data-desktop-reading] :is(.reading-rail-pages, .reading-rail-chapters) {
+  padding: 0;
+  gap: 4px;
+  white-space: nowrap;
+}
+.reading-screen[data-desktop-reading] .reading-rail-pages { font-variant-numeric: tabular-nums; }
+.reading-screen[data-desktop-reading] .reading-top .reading-progress {
+  position: absolute;
+  inset: auto 0 -1px;
+  width: 100%;
+  margin: 0;
+}
+.reading-screen[data-desktop-reading][data-reading-mode="paged"] .reading-pager {
+  margin: clamp(6px, 1.5vh, 16px) 0;
+  touch-action: auto;
+}
+.reading-screen[data-desktop-reading] .reading-feedback { padding-block-start: 24px; }
+
+@media (max-width: 62em) {
+  .reading-screen[data-desktop-reading] .reading-rail-label { display: none; }
+  .reading-screen[data-desktop-reading] .reading-action-group .reader-tool { padding-inline: 6px; }
+}
+@media (max-width: 42em) {
+  .reading-screen[data-desktop-reading] .reading-toolbar { flex-basis: 100%; }
+  .reading-screen[data-desktop-reading] .reading-rail-chapters { margin-inline-start: auto; }
+}

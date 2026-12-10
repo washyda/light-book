@@ -1,0 +1,26 @@
+.book-mark {
+  flex-shrink: 0;
+  color: var(--reader-accent);
+  background: var(--accent-soft);
+}
+.download-modal {
+  border-radius: var(--radius-xl);
+}
+.download-modal-header [data-slot="dialog-title"] { font-size: 1.125rem; letter-spacing: -.025em; }
+.download-scroll [data-slot="scroll-area-viewport"] { max-height: min(70dvh, calc(100dvh - 5.5rem)); }
+.download-storage {
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+.download-list { margin: 0; padding: 0; list-style: none; }
+.download-row { padding-block: 14px; }
+.download-row + .download-row { border-top: 1px solid var(--border-subtle); }
+.download-quiet-status { border: 0; background: transparent; color: var(--reader-muted); }
+.download-storage, .download-row { font-variant-numeric: tabular-nums; }
+.download-row [data-slot="badge"] { flex-shrink: 0; }
+.download-modal [data-slot="progress-indicator"] { transition: width var(--dur-base) var(--ease-out-expo); }
+.download-progress-error [data-slot="progress-indicator"] { background: var(--destructive); }
+@media (prefers-reduced-motion: reduce) {
+  .download-modal [data-slot="progress-indicator"] { transition: none; }
+}

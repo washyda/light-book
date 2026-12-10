@@ -1,0 +1,69 @@
+.source-health-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-top: -5px;
+  color: var(--muted-foreground);
+  font-size: .76rem;
+  line-height: 1.55;
+}
+.source-health-note p { display: flex; min-width: 0; align-items: baseline; gap: 6px; }
+.source-health-note p svg { position: relative; top: 2px; flex: 0 0 auto; }
+.source-health-note .source-health-shortcut {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--destructive);
+}
+.source-health-row { display: grid; justify-items: start; gap: 1px; }
+:is(.source-health-trigger, .source-health-state) { --health-ink: var(--muted-foreground); }
+:is(.source-health-trigger, .source-health-state)[data-health='healthy'] {
+  --health-ink: var(--primary);
+}
+:is(.source-health-trigger, .source-health-state)[data-health='temporary'],
+:is(.source-health-trigger, .source-health-state)[data-health='needs_repair'] {
+  --health-ink: var(--warning);
+}
+:is(.source-health-trigger, .source-health-state)[data-health='suspected'] {
+  --health-ink: var(--destructive);
+}
+.source-health-row .source-health-trigger {
+  min-height: 24px;
+  margin-inline-start: -3px;
+  padding-inline: 3px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--health-ink);
+  font-size: .73rem;
+  font-weight: 565;
+}
+.source-health-row .source-health-trigger:is([data-hovered], :focus-visible) {
+  background: color-mix(in srgb, var(--health-ink) 9%, transparent);
+}
+.source-health-row .source-health-trigger[data-health='suspected'] { font-weight: 650; }
+
+.source-health-dialog .source-health-name { overflow-wrap: anywhere; padding-inline-end: 21px; }
+.source-health-result {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: var(--surface-secondary);
+  overflow-wrap: anywhere;
+}
+.source-health-result-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .75rem; }
+.source-health-result-header .source-health-state {
+  border: none;
+  background: color-mix(in srgb, var(--health-ink) 9%, transparent);
+  color: var(--health-ink);
+}
+.source-health-times { display: grid; gap: 7px; margin: 0; padding-inline: 2px; font-size: .81rem; }
+.source-health-times > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.source-health-times :is(dt, .source-health-undated) { color: var(--muted-foreground); }
+.source-health-times dd { margin: 0; font-variant-numeric: tabular-nums; }
+.source-health-dialog-note { padding-inline: 2px; color: var(--muted-foreground); font-size: .76rem; }
+
+@media (pointer: coarse) {
+  .source-health-row .source-health-trigger { min-height: 27px; }
+}

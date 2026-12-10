@@ -1,0 +1,31 @@
+html:has(.reader-continuous), .reading-phone-scroll:has(.reader-continuous) { overflow-anchor: none; }
+
+.reading-screen .reader-continuous-chapter { padding-bottom: clamp(22px, 4dvh, 48px); }
+.reading-screen .reader-continuous-chapter + .reader-continuous-chapter { padding-top: clamp(18px, 4dvh, 36px); }
+/* Even a very short tail chapter must be able to reach the reading line,
+   otherwise several short chapters can fit without ever activating the next. */
+.reading-screen .reader-continuous-chapter:last-of-type { min-block-size: 100dvh; }
+.reading-screen .reader-continuous-heading { margin-bottom: .85em; }
+.reading-screen .reader-continuous-heading .chapter-title { margin-block: .32em .72em; }
+.reader-continuous-marker {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  font: 500 .74rem/1.4 var(--font-sans);
+  color: var(--reading-muted);
+}
+.reader-continuous-marker::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--reading-rule);
+}
+.reader-continuous-tail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55em;
+  min-height: 2.8rem;
+  color: var(--reading-muted);
+  font: 500 .8rem/1.4 var(--font-sans);
+}

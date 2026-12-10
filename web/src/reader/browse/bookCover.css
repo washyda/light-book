@@ -1,0 +1,58 @@
+.book-cover {
+  --cover-paper: #3a4b67;
+  --cover-ink: #f4f0e9;
+  --cover-detail: #c4cbe7;
+  position: relative;
+  display: block;
+  isolation: isolate;
+  flex: none;
+  width: 42px;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  color: var(--cover-ink);
+  background: var(--cover-paper);
+  box-shadow: inset 0 0 0 1px #ffffff18;
+  text-align: left;
+  container-type: inline-size;
+  contain: layout style paint;
+}
+.book-cover[data-cover-design="1"] { --cover-paper: #75463d; --cover-ink: #fff1dd; --cover-detail: #edb891; }
+.book-cover[data-cover-design="2"] { --cover-paper: #e2c8a5; --cover-ink: #392820; --cover-detail: #79564c; }
+.book-cover[data-cover-design="3"] { --cover-paper: #dbc9d5; --cover-ink: #492f49; --cover-detail: #795572; }
+.book-cover[data-cover-design="4"] { --cover-paper: #38465a; --cover-ink: #f1eeef; --cover-detail: #c6c5d3; }
+.book-cover[data-cover-design="5"] { --cover-paper: #b7c8d9; --cover-ink: #25374f; --cover-detail: #4d6684; }
+.book-cover::before,
+.book-cover::after {
+  position: absolute;
+  z-index: -1;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--cover-detail) 58%, transparent);
+  border-radius: 50%;
+  content: '';
+  pointer-events: none;
+}
+.book-cover::before { inset: auto -46% -30% auto; box-shadow: 0 0 0 8cqw color-mix(in srgb, var(--cover-detail) 20%, transparent); }
+.book-cover::after { inset: auto -35% -53% auto; }
+.book-cover-binding { position: absolute; inset: 0 auto 0 0; width: 8%; background: #00000012; border-inline-end: 1px solid #ffffff20; }
+.book-cover-type { position: absolute; inset: 13% 10% 12% 16%; display: flex; flex-direction: column; align-items: flex-start; white-space: normal; }
+.book-cover .book-cover-icon { width: 13cqw; height: 13cqw; margin-block-end: 15cqw; color: var(--cover-detail); }
+.book-cover-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-family: Georgia, 'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC Variable', 'Noto Sans SC Variable', serif;
+  font-size: clamp(8px, 15cqw, 24px);
+  font-weight: 650;
+  line-height: 1.14;
+  overflow-wrap: anywhere;
+}
+.book-cover-author { max-width: 100%; margin-block-start: auto; overflow: hidden; padding-block-start: 4cqw; color: var(--cover-detail); font-size: 8.5cqw; white-space: nowrap; text-overflow: ellipsis; }
+@container (max-width: 64px) {
+  .book-cover-type { inset-block-start: 19%; }
+  .book-cover .book-cover-icon { margin-block-end: 10cqw; }
+  .book-cover-author { display: none; }
+}

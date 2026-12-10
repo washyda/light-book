@@ -1,0 +1,29 @@
+services:
+  lightbook:
+    container_name: light-book
+    image: localhost/lightbook:develop
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      LIGHTBOOK_ADMIN_PASSWORD: "${LIGHTBOOK_ADMIN_PASSWORD:?Set LIGHTBOOK_ADMIN_PASSWORD in .env}"
+      LIGHTBOOK_ADDR: "127.0.0.1:28823"
+    userns_mode: "keep-id:uid=10001,gid=10001"
+    network_mode: host
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 768m
+    volumes:
+      - ./data:/data:Z
+    restart: unless-stopped
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/lightbook", "healthcheck"]
+      interval: 20s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

@@ -1,0 +1,40 @@
+:root {
+  --reader-canvas: var(--background);
+  --reader-surface: var(--surface);
+  --reader-ink: var(--foreground);
+  --reader-muted: var(--muted);
+  --reader-wash: var(--surface-secondary);
+  --reader-accent: var(--accent);
+  --reader-group-radius: var(--radius-xl);
+  --reader-cover-radius: 12px;
+  --reader-field-radius: var(--radius-md);
+  --reader-ease: var(--ease-out-expo);
+}
+
+.reader-splash {
+  min-height: 100dvh;
+  color: var(--reader-ink);
+  background: var(--reader-canvas);
+}
+
+.reader-brand { color: var(--reader-ink); font-size: 1.06rem; font-weight: 750; letter-spacing: -.035em; }
+
+.reader-offline-button { position: relative; flex-shrink: 0; color: var(--reader-accent); }
+.reader-download-dot {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--reader-accent);
+  box-shadow: 0 0 0 2px var(--reader-surface);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reader-download-dot { animation: reader-download-pulse 1.8s var(--ease-in-out-sine) infinite; }
+}
+@keyframes reader-download-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.86); }
+}
