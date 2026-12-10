@@ -27,7 +27,14 @@ func registerWeb(mux *http.ServeMux, assets fs.FS) {
 	mux.HandleFunc("GET /index.html", shell)
 	mux.HandleFunc("GET /admin", shell)
 	mux.HandleFunc("GET /admin/", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin", http.StatusFound)
+		// Emit a relative Location header so reverse proxies mounted under a subpath
+		// (e.g. /lightbook/admin/) stay beneath their configured prefix.
+		target := "../admin"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		w.Header().Set("Location", target)
+		w.WriteHeader(http.StatusFound)
 	})
 	mux.HandleFunc("GET /book/{id}", shell)
 	mux.HandleFunc("GET /read/{id}", shell)

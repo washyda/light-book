@@ -241,8 +241,8 @@ func TestServingPWAShellAndOrigin(t *testing.T) {
 		}
 	}
 	adminSlash := httptest.NewRecorder()
-	h.ServeHTTP(adminSlash, httptest.NewRequest("GET", "http://localhost/admin/", nil))
-	if adminSlash.Code != http.StatusFound || adminSlash.Header().Get("Location") != "/admin" {
+	h.ServeHTTP(adminSlash, httptest.NewRequest("GET", "http://localhost/admin/?tab=sources", nil))
+	if adminSlash.Code != http.StatusFound || adminSlash.Header().Get("Location") != "../admin?tab=sources" {
 		t.Fatalf("/admin/ returned %d Location=%q", adminSlash.Code, adminSlash.Header().Get("Location"))
 	}
 	for _, host := range []string{"localhost", "rebinding.example"} {

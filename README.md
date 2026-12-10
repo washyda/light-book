@@ -141,7 +141,8 @@ POST /api/v1/auth/login 接收 username 和 password，登录成功返回 HttpOn
 | GET /api/v1/reader/covers/{ticket} | 搜索结果的封面，使用该结果的可选 `cover` 票据 |
 | POST /api/v1/reader/books/online | 传入 `ticket` 和可选的 `alternatives`（同组票据数组）。`preferLonger: true` 时限时并发比较候选目录，优先选章数更多的源。已在书架的书只补充备用源 |
 | GET /api/v1/reader/books/{id}/sources | 当前及备用书源。`?refresh=1` 重新查找同一本书的来源 |
-| GET /api/v1/reader/books/{id}/sources/stream | NDJSON 先返回已有书源，再逐个返回核验状态和章数。`?refresh=1` 同时查找新来源 |
+| GET /api/v1/reader/books/{id}/sources/stream | NDJSON 先返回已有书源，再逐个返回核验状态和章数。`?refresh=1` 同时查找新来源（推荐用 `POST` 发起写库发现，保留 `GET` 兼容） |
+| POST /api/v1/reader/books/{id}/refresh | 绕过目录缓存重新抓取当前在线书源目录，可选附 `sourceRevision`、`chapter`、`position`。目录未变时保留 `sourceRevision` 不作废离线缓存，同时可同步最新进度；返回 `titles`、`changed`、`added` |
 | PUT /api/v1/reader/books/{id}/source | 传入 `sourceId` 换源，可附 `sourceRevision`、`chapter`、`position`。成功后 ID 不变，返回新目录与可用的正文预览。传入 `confirmApproximate: false` 时，匹配不确定会返回确认提示 |
 
 ## 开发

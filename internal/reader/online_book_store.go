@@ -212,11 +212,25 @@ func (s *Store) replaceBookSourceChecked(ctx context.Context, username, id strin
 			return ShelfItem{}, false, err
 		}
 		if same {
-			if item.coverURL == "" && next.coverURL != "" {
-				if _, err := tx.ExecContext(ctx, `UPDATE reader_books SET cover_url = ? WHERE user_id = ? AND id = ?`, next.coverURL, userID, id); err != nil {
+			coverUpdated := item.coverURL == "" && next.coverURL != ""
+			progressUpdated := progress != nil && (item.Progress != *progress || item.ReadAt == nil)
+			if coverUpdated || progressUpdated {
+				if coverUpdated {
+					item.coverURL = next.coverURL
+				}
+				if progressUpdated {
+					now := time.Now().UTC()
+					item.Progress = *progress
+					item.ReadAt = &now
+				}
+				var readAt any
+				if item.ReadAt != nil {
+					readAt = timestamp(*item.ReadAt)
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE reader_books SET cover_url = ?, progress_chapter = ?, progress_position = ?, read_at = ?
+					WHERE user_id = ? AND id = ?`, item.coverURL, item.Progress.Chapter, item.Progress.Position, readAt, userID, id); err != nil {
 					return ShelfItem{}, false, err
 				}
-				item.coverURL = next.coverURL
 				if err := tx.Commit(); err != nil {
 					return ShelfItem{}, false, err
 				}

@@ -199,28 +199,78 @@ func valueRule(ctx context.Context, s *goquery.Selection, rule string, body bool
 	return valueRuleBounded(ctx, s, rule, body, &branches)
 }
 
+func splitRuleOperator(rule, op string) ([]string, bool) {
+	if !strings.Contains(rule, op) {
+		return nil, false
+	}
+	var parts []string
+	start, paren, bracket := 0, 0, 0
+	inRegex, escaped := false, false
+	for i := 0; i < len(rule); i++ {
+		if escaped {
+			escaped = false
+			continue
+		}
+		ch := rule[i]
+		if ch == '\\' && inRegex {
+			escaped = true
+			continue
+		}
+		if !inRegex && ch == '#' && i+1 < len(rule) && rule[i+1] == '#' {
+			inRegex = true
+			i++
+			continue
+		}
+		if inRegex {
+			switch ch {
+			case '[':
+				if bracket == 0 {
+					bracket = 1
+				}
+			case ']':
+				if bracket > 0 {
+					bracket = 0
+				}
+			case '(':
+				if bracket == 0 {
+					paren++
+				}
+			case ')':
+				if bracket == 0 && paren > 0 {
+					paren--
+				}
+			}
+		}
+		if paren == 0 && bracket == 0 && strings.HasPrefix(rule[i:], op) {
+			parts = append(parts, rule[start:i])
+			if len(parts) >= maxRuleBranches {
+				return nil, true
+			}
+			i += len(op) - 1
+			start = i + 1
+			inRegex = false
+		}
+	}
+	if len(parts) == 0 {
+		return nil, false
+	}
+	return append(parts, rule[start:]), true
+}
+
 func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, body bool, branches *int) string {
 	if ctx.Err() != nil || strings.TrimSpace(rule) == "" || len(rule) > 4096 {
 		return ""
 	}
-	sel, remainder, _ := strings.Cut(rule, "##")
-	sel = strings.TrimSpace(sel)
-	if unsupported.MatchString(sel) {
-		return ""
-	}
-	if strings.HasPrefix(strings.ToLower(sel), "@css:") {
-		sel = sel[5:]
-	}
-	if strings.Contains(sel, "||") || strings.Contains(sel, "&&") {
-		mode := "&&"
-		if strings.Contains(sel, "||") {
-			mode = "||"
+	for _, mode := range []string{"||", "&&"} {
+		parts, found := splitRuleOperator(rule, mode)
+		if !found {
+			continue
 		}
-		if strings.Count(sel, mode)+1 > maxRuleBranches {
+		if parts == nil || len(parts) > maxRuleBranches {
 			return ""
 		}
 		var value strings.Builder
-		for field := range strings.SplitSeq(sel, mode) {
+		for _, field := range parts {
 			if ctx.Err() != nil {
 				return ""
 			}
@@ -241,7 +291,15 @@ func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, bo
 				}
 			}
 		}
-		return applyReplace(value.String(), remainder)
+		return value.String()
+	}
+	sel, remainder, _ := strings.Cut(rule, "##")
+	sel = strings.TrimSpace(sel)
+	if unsupported.MatchString(sel) {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(sel), "@css:") {
+		sel = sel[5:]
 	}
 	path, op := "", sel
 	if i := strings.LastIndex(sel, "@"); i >= 0 {
@@ -320,6 +378,9 @@ func parseReplaceRule(rule string) (expr, replacement string, firstOnly, ok bool
 		return "", "", false, false
 	}
 	expr, rest, hasSep := strings.Cut(rule, "##")
+	if !hasSep {
+		expr = strings.TrimRightFunc(expr, unicode.IsSpace)
+	}
 	if expr == "" {
 		return "", "", false, false
 	}

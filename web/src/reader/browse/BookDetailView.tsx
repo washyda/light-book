@@ -135,19 +135,24 @@ export default function BookDetailView({ id, summary, user, offline, dark, back,
   const readLabel = formatDate(activeBook?.readAt)
   const canRead = !!activeBook && totalChapters > 0 && (!offlineFallback || availableIndices.length > 0)
 
-  const chapterItems = useMemo(() => {
+  const searchableChapters = useMemo(() => {
     if (!detail) return []
     const base = availableIndices
       ? availableIndices
           .filter(index => index >= 0 && index < detail.titles.length)
           .map(index => ({ index, title: detail.titles[index] }))
       : detail.titles.map((title, index) => ({ index, title }))
+    return base.map(item => ({ ...item, searchable: item.title.normalize('NFKC').toLowerCase() }))
+  }, [availableIndices, detail])
+
+  const chapterItems = useMemo(() => {
     const needle = deferredFilter.trim().normalize('NFKC').toLowerCase()
+    const number = /^\d+$/.test(needle) ? Number(needle) : undefined
     const filtered = needle
-      ? base.filter(item => item.title.normalize('NFKC').toLowerCase().includes(needle))
-      : base
+      ? searchableChapters.filter(item => item.index + 1 === number || item.searchable.includes(needle))
+      : searchableChapters
     return reversed ? [...filtered].reverse() : filtered
-  }, [availableIndices, deferredFilter, detail, reversed])
+  }, [deferredFilter, reversed, searchableChapters])
 
   const switchToSource = useCallback(async (sourceId: string, allowApproximate = false) => {
     const target = detail ?? summary
@@ -182,13 +187,19 @@ export default function BookDetailView({ id, summary, user, offline, dark, back,
     switching.current = true
     setRefreshingCatalog(true)
     try {
-      const { changed, added, ...updated } = await refreshBookCatalog(target, target.progress, controller.signal)
+      const resume = target.readAt ? target.progress : undefined
+      const { changed, added, ...updated } = await refreshBookCatalog(target, resume, controller.signal)
       if (controller.signal.aborted) return
       if (changed) {
         void downloads.remove(id, updated.sourceRevision).catch(() => { void downloads.refresh() })
       }
-      setLoaded({ key: requestKey, detail: updated, indices: null, error: '' })
-      const { titles: _titles, ...shelfItem } = updated
+      const nextDetail: BookDetail = changed ? updated : {
+        ...updated,
+        progress: target.readAt ? target.progress : updated.progress,
+        readAt: target.readAt && (!updated.readAt || target.readAt > updated.readAt) ? target.readAt : updated.readAt,
+      }
+      setLoaded({ key: requestKey, detail: nextDetail, indices: null, error: '' })
+      const { titles: _titles, ...shelfItem } = nextDetail
       void _titles
       if (changed) onBookUpdated(shelfItem)
       toast.success(changed ? '目录已更新' : '目录已是最新', {
@@ -315,8 +326,8 @@ export default function BookDetailView({ id, summary, user, offline, dark, back,
 
         {detail && detail.titles.length > 0 && <label className="book-detail-toc-search">
           <Search aria-hidden="true" />
-          <input type="search" aria-label="筛选章节目录" placeholder="搜索章节名" value={filter}
-            onChange={event => setFilter(event.target.value)} />
+          <input type="search" aria-label="搜索章节名称或章号" placeholder="搜索章节名称或章号" value={filter}
+            autoComplete="off" onChange={event => setFilter(event.target.value)} />
         </label>}
 
         {loadError && !detail ? <ResultError title="目录暂时不可用" message={loadError} retry={() => setRetry(n => n + 1)} />

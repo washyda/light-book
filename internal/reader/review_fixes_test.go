@@ -784,6 +784,19 @@ func TestLegadoRulesReplaceFirstPrecedenceAndOwnText(t *testing.T) {
 	if got := valueRule(ctx, doc.Selection, ".missing@text || .b@text && .c@text", false); got != "备1\n备2" {
 		t.Fatalf("|| fallback should join && branch: got %q", got)
 	}
+	branchDoc, err := goquery.NewDocumentFromReader(strings.NewReader(`<div><span class="info">作者：林岚</span><span class="author">备用作者</span><span class="t1">状态：连载</span><span class="t2">玄幻</span></div>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := valueRule(ctx, branchDoc.Selection, ".info@text##作者[:：]\\s* || .author@text", false); got != "林岚" {
+		t.Fatalf("left branch regex before || failed: got %q, want %q", got, "林岚")
+	}
+	if got := valueRule(ctx, branchDoc.Selection, ".empty@text##作者[:：]\\s* || .author@text", false); got != "备用作者" {
+		t.Fatalf("fallback after left branch regex failed: got %q, want %q", got, "备用作者")
+	}
+	if got := valueRule(ctx, branchDoc.Selection, ".t1@text##^状态： && .t2@text", false); got != "连载\n玄幻" {
+		t.Fatalf("left branch regex before && failed: got %q, want %q", got, "连载\n玄幻")
+	}
 }
 
 func TestRefreshBookCatalogUpdatesOnlyWhenChanged(t *testing.T) {
@@ -820,12 +833,17 @@ func TestRefreshBookCatalogUpdatesOnlyWhenChanged(t *testing.T) {
 	}
 
 	rev := saved.SourceRevision
-	unchanged, err := engine.RefreshBookCatalog(ctx, store, acct.Username, saved.ID, &rev, nil)
+	unchangedPos := Progress{Chapter: 1, Position: 0.25}
+	unchanged, err := engine.RefreshBookCatalog(ctx, store, acct.Username, saved.ID, &rev, &unchangedPos)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if unchanged.Changed || unchanged.SourceRevision != saved.SourceRevision || unchanged.Chapters != 2 {
-		t.Fatalf("expected unchanged refresh to preserve revision: %+v", unchanged)
+	if unchanged.Changed || unchanged.SourceRevision != saved.SourceRevision || unchanged.Chapters != 2 || unchanged.Progress != unchangedPos || unchanged.ReadAt == nil {
+		t.Fatalf("expected unchanged refresh to preserve revision and persist progress: %+v", unchanged)
+	}
+	reloaded, _, err := store.GetBookDetails(ctx, acct.Username, saved.ID)
+	if err != nil || reloaded.Progress != unchangedPos || reloaded.SourceRevision != saved.SourceRevision {
+		t.Fatalf("reloaded book did not keep persisted progress: %+v, %v", reloaded, err)
 	}
 
 	chaptersHTML += `<a href="/c/3">第三章</a>`

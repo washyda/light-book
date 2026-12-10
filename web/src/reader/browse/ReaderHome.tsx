@@ -18,11 +18,12 @@ type Props = {
   openDetail: (book: ShelfBook) => void
   discover: (keyword?: string) => void
   onReadIntent?: () => void
+  onDetailIntent?: () => void
 }
 
 const channels = [{ value: 'male', label: '男频' }, { value: 'female', label: '女频' }] as const
 
-const RecommendationPicks = memo(function RecommendationPicks({ books, offline, openDetail, discover, onReadIntent }: Omit<Props, 'open'>) {
+const RecommendationPicks = memo(function RecommendationPicks({ books, offline, openDetail, discover, onDetailIntent }: Omit<Props, 'open' | 'onReadIntent'>) {
   const [channel, setChannel] = useState<RecommendationChannel>('male')
   const shelfIndex = useMemo(() => {
     const map = new Map<string, ShelfBook>()
@@ -59,7 +60,7 @@ const RecommendationPicks = memo(function RecommendationPicks({ books, offline, 
             </>
             return <li key={book.title}>
               {offline && !saved ? <div className="reader-home-card">{content}</div> :
-                <Button variant="ghost" className="reader-home-card" onHoverStart={saved ? onReadIntent : undefined}
+                <Button variant="ghost" className="reader-home-card" onHoverStart={saved ? onDetailIntent : undefined}
                   onPress={() => saved ? openDetail(saved) : discover(book.title)}
                   aria-label={saved ? `查看《${book.title}》详情` : `查找《${book.title}》`}>{content}</Button>}
             </li>
@@ -70,7 +71,7 @@ const RecommendationPicks = memo(function RecommendationPicks({ books, offline, 
   </section>
 })
 
-export default memo(function ReaderHome({ books, offline, open, openDetail, discover, onReadIntent }: Props) {
+export default memo(function ReaderHome({ books, offline, open, openDetail, discover, onReadIntent, onDetailIntent }: Props) {
   const [keyword, setKeyword] = useState('')
   const current = useMemo(() => books.find(book => book.readAt), [books])
 
@@ -83,6 +84,6 @@ export default memo(function ReaderHome({ books, offline, open, openDetail, disc
 
     {current && <ContinueReading book={current} open={open} onIntent={onReadIntent} />}
 
-    <RecommendationPicks books={books} offline={offline} openDetail={openDetail} discover={discover} onReadIntent={onReadIntent} />
+    <RecommendationPicks books={books} offline={offline} openDetail={openDetail} discover={discover} onDetailIntent={onDetailIntent} />
   </section>
 })

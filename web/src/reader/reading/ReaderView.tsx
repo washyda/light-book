@@ -192,12 +192,17 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
 
   const initialChapterRef = useRef(initialChapter)
   const consumedInitialChapter = useRef(false)
+  const activeBookRef = useRef<BookDetail | null>(book)
+  const activeChapterRef = useRef(chapter)
+  const staleChapterError = useRef(false)
   const latestFlush = useRef(flush)
   const latestPersist = useRef(persist)
   useLayoutEffect(() => {
+    activeBookRef.current = book
+    activeChapterRef.current = chapter
     latestFlush.current = flush
     latestPersist.current = persist
-  }, [flush, persist])
+  }, [book, chapter, flush, persist])
 
   const canPersistAnchor = useCallback(
     () => readerSessionRevision() === revision && getOfflineGrant()?.user.id === user.id,
@@ -220,8 +225,13 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
         const origin = getReaderOrigin(history.state)
         history.replaceState(origin ? { lightBookOrigin: origin } : null, '', location.pathname + location.search + location.hash)
       }
+      const sameOpenedEdition = activeBookRef.current?.id === result.book.id &&
+        (activeBookRef.current.sourceRevision ?? 0) === (result.book.sourceRevision ?? 0)
+      const fallbackChapter = sameOpenedEdition && activeChapterRef.current >= 0 && activeChapterRef.current < result.book.chapters
+        ? { chapter: activeChapterRef.current, position: dest.current, sourceRevision: result.book.sourceRevision }
+        : result.book.progress
       const resume = progress.current && (progress.current.sourceRevision ?? 0) === (result.book.sourceRevision ?? 0)
-        ? progress.current : result.book.progress
+        ? progress.current : fallbackChapter
       const closest = result.indices?.reduce((best, i) => Math.abs(i - resume.chapter) < Math.abs(best - resume.chapter) ? i : best, result.indices[0])
       const chapterIndex = validRequested ? requested : (closest ?? resume.chapter)
       dest.current = validRequested ? 0 : (chapterIndex === resume.chapter ? resume.position : 0)
@@ -257,16 +267,21 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
     else clearTimeout(timer.current)
     readAhead?.prepare(chapter)
     const warm = readAhead?.peek(chapter)
+    staleChapterError.current = false
     setContent(warm?.data ?? null); setChapterError(''); setUsingCache(warm?.cached ?? false)
     loadChapterContent(book, chapter, user.id, offline, readAhead, controller.signal).then(({ data, cached }) => {
       if (!active) return
+      staleChapterError.current = false
       setContent(data)
       setUsingCache(cached)
       readAhead?.warm(chapter, { data, cached })
     }).catch(err => {
       if (!active) return
       if (err instanceof APIError && err.status === 401) expired()
-      else setChapterError(errorText(err))
+      else {
+        staleChapterError.current = err instanceof APIError && err.status === 409
+        setChapterError(errorText(err))
+      }
     })
     return () => { active = false; controller.abort() }
   }, [book, id, chapter, user.id, offline, loadChapter, expired, readAhead, presentedAhead])
@@ -626,11 +641,15 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
     const controller = new AbortController()
     switchRequest.current = controller
     switching.current = true
+    clearTimeout(timer.current)
     const resume = progress.current ?? { chapter, position: dest.current }
     try {
       const { changed, added, ...updated } = await refreshBookCatalog(book, resume, controller.signal)
       if (controller.signal.aborted) return
       if (!changed) {
+        if (progress.current && progress.current.chapter === updated.progress.chapter && progress.current.position === updated.progress.position) {
+          pendingPosition.current = false
+        }
         toast.success('目录已是最新', { description: `共 ${updated.chapters} 章` })
         return
       }
@@ -661,6 +680,7 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
         switchRequest.current = null
         switching.current = false
       }
+      if (pendingPosition.current && !controller.signal.aborted) flush()
     }
   }
 
@@ -818,7 +838,7 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
     </div> : chapterError ? <div className="reading-feedback flex flex-col items-start gap-4">
       <ResultError title="无法加载此章节" message={chapterError} className="p-0" />
       <div className="flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => {
-        if (book?.format === '在线') setRetry(n => n + 1)
+        if (staleChapterError.current) setRetry(n => n + 1)
         else setLoadChapter(n => n + 1)
       }}>重试</Button><Button variant="outline" onClick={openToc}>查看目录</Button>
         {book?.format === '在线' && !offline && <Button variant="outline" onClick={() => setSourcePicker(true)}>换个书源</Button>}

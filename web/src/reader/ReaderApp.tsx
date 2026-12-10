@@ -622,11 +622,11 @@ export default function ReaderApp() {
       </div>}
       <div className="reader-tab-stage">
         <div className="reader-tab-content" hidden={route.section !== 'home'} inert={route.section !== 'home'}>
-          <ReaderHome key={accountKey} books={books} offline={offline} open={open} openDetail={openDetail} discover={discover} onReadIntent={preloadDetailView} />
+          <ReaderHome key={accountKey} books={books} offline={offline} open={open} openDetail={openDetail} discover={discover} onReadIntent={preloadReaderView} onDetailIntent={preloadDetailView} />
         </div>
         <div className="reader-tab-content" hidden={route.section !== 'shelf'} inert={route.section !== 'shelf'}>
           <Shelf key={accountKey} books={books} loading={loading} offline={offline} error={shelfError} retry={retryShelf}
-            open={open} openDetail={openDetail} upload={openUpload} discover={discover} selectDelete={setDeleteBook} downloads={downloads} openDownloads={openDownloads} onReadIntent={preloadDetailView} />
+            open={open} openDetail={openDetail} upload={openUpload} discover={discover} selectDelete={setDeleteBook} downloads={downloads} openDownloads={openDownloads} onReadIntent={preloadReaderView} onDetailIntent={preloadDetailView} />
         </div>
         <div className="reader-tab-content" hidden={route.section !== 'search'} inert={route.section !== 'search'}>
           <Discover books={books} key={JSON.stringify([user.id, session?.revision ?? '', discoverQuery, searchSubmission])} initialQuery={discoverQuery} offline={offline}
