@@ -14,6 +14,17 @@ export type BookSourceCounts = { sourceId?: string; counts: Record<string, numbe
 
 export type BookVersion = Pick<ShelfBook, 'format' | 'sourceId' | 'sourceRevision'>
 
+export function compareReadTime(a = '', b = '') {
+  if (a === b) return 0
+  const first = Date.parse(a), second = Date.parse(b)
+  if (!Number.isFinite(first)) return Number.isFinite(second) ? -1 : 0
+  if (!Number.isFinite(second)) return 1
+  if (first !== second) return first - second
+  // Go timestamps can distinguish reads within the same JavaScript millisecond.
+  const submillis = (value: string) => Number((/\.(\d+)/.exec(value)?.[1] ?? '').slice(3, 9).padEnd(6, '0'))
+  return submillis(a) - submillis(b)
+}
+
 export function sameBookVersion(book: BookVersion, cached: BookVersion | undefined) {
   if (!cached || book.format !== cached.format) return false
   if (book.format !== '在线') return true

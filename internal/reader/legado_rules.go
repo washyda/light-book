@@ -322,15 +322,19 @@ func valueRuleBounded(ctx context.Context, s *goquery.Selection, rule string, bo
 	if body {
 		var lines []string
 		size := 0
-		for _, node := range s.Nodes {
+		for i, node := range s.Nodes {
 			if ctx.Err() != nil {
 				return ""
 			}
 			var text string
-			if op == "ownText" {
+			switch op {
+			case "ownText":
 				text = strings.TrimSpace(ownNodeText(node))
-			} else {
+			case "text", "allText", "textNodes", "html":
 				_, text = htmlText(node)
+			default:
+				text, _ = s.Eq(i).Attr(op)
+				text = strings.TrimSpace(text)
 			}
 			size += len(text) + 1
 			if size > maxChapterText*2 {

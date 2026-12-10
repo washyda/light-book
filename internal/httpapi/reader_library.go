@@ -135,11 +135,22 @@ func (a *API) registerReaderLibrary(mux *http.ServeMux, s *reader.Store, engine 
 		}{batch})
 	}))
 	mux.HandleFunc("PUT /api/v1/reader/books/{id}/progress", a.user(func(w http.ResponseWriter, r *http.Request, u reader.Account) {
-		var p reader.Progress
-		if !readInput(w, r, &p, 1024) {
+		var input struct {
+			Chapter        *int       `json:"chapter"`
+			Position       *float64   `json:"position"`
+			SourceRevision *int64     `json:"sourceRevision"`
+			ReadAt         *time.Time `json:"readAt"`
+			OnlyIfNewer    bool       `json:"onlyIfNewer"`
+		}
+		if !readInput(w, r, &input, 1024) {
 			return
 		}
-		item, err := s.SaveProgressContext(r.Context(), u.Username, r.PathValue("id"), p)
+		if input.Chapter == nil || input.Position == nil {
+			writeError(w, 400, "chapter 和 position 均为必填字段")
+			return
+		}
+		p := reader.Progress{Chapter: *input.Chapter, Position: *input.Position, SourceRevision: input.SourceRevision}
+		item, err := s.SaveProgressAt(r.Context(), u.Username, r.PathValue("id"), p, input.ReadAt, input.OnlyIfNewer)
 		if err != nil {
 			readerError(w, err)
 			return

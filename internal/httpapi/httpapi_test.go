@@ -169,6 +169,19 @@ func TestAccountGatingAndReaderIsolation(t *testing.T) {
 	}
 	expect(call("GET", base+"/chapters/1?sourceRevision=1", "", ac), 409)
 	expect(call("PUT", base+"/progress", `{"chapter":1,"position":0.4}`, ac), 200)
+	expect(call("PUT", base+"/progress", `{"chapter":1,"position":0.5,"readAt":"2025-02-01T10:00:00Z"}`, ac), 200)
+	// A failed local acknowledgement must not let a stale checkpoint undo a newer save.
+	replay := call("PUT", base+"/progress", `{"chapter":0,"position":0,"readAt":"2025-02-01T08:00:00Z","onlyIfNewer":true}`, ac)
+	expect(replay, 200)
+	var detail reader.ShelfItem
+	if err := json.Unmarshal(replay.Body.Bytes(), &detail); err != nil || detail.Progress.Chapter != 1 || detail.Progress.Position != 0.5 {
+		t.Fatalf("older replay displaced a newer save: %s (%v)", replay.Body.String(), err)
+	}
+	undated := call("PUT", base+"/progress", `{"chapter":0,"position":0,"onlyIfNewer":true}`, ac)
+	expect(undated, 200)
+	if err := json.Unmarshal(undated.Body.Bytes(), &detail); err != nil || detail.Progress.Chapter != 1 || detail.Progress.Position != 0.5 {
+		t.Fatalf("undated replay displaced a dated save: %s (%v)", undated.Body.String(), err)
+	}
 	ch := call("GET", base+"/chapters/1", "", ac)
 	expect(ch, 200)
 	if !bytes.Contains(ch.Body.Bytes(), []byte("窗外有鸟鸣。")) {

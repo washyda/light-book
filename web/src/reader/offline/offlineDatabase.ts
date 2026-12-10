@@ -5,7 +5,7 @@ type LegacyData = { books: Record<string, SavedBook>; pending: Record<string, Pr
 export type BookRecord = { uid: string; id: string; book: BookDetail; chapters: number[]; bytes: number; pending?: Progress }
 export type ChapterRecord = { uid: string; id: string; index: number; content: Chapter; bytes: number; version?: BookVersion }
 export type RecentBook = BookRecord & { touched: number; sizes: number[] }
-export type ProgressRecord = { uid: string; id: string; progress: Progress; readAt: string; pending?: Progress }
+export type ProgressRecord = { uid: string; id: string; progress: Progress; readAt: string; pending?: Progress; writeId?: string }
 export type UsageRecord = { uid: string; bytes: number }
 
 const dbName = 'lightbook-reader'

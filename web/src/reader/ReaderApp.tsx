@@ -19,7 +19,7 @@ import { isRetryableReaderError, retryReaderRequest } from './retryReaderRequest
 import { useBookDownloads } from './offline/bookDownloads'
 import { applyUpdate, promptInstall, usePwa } from '@/pwa'
 import type { Account } from '@/account'
-import { sameBookVersion } from './models'
+import { compareReadTime, sameBookVersion } from './models'
 import type { ReaderIdentity, ShelfBook } from './models'
 import Discover from './browse/Discover'
 import { ReaderTabs, followLocally } from './shell/ReaderTabs'
@@ -331,7 +331,7 @@ export default function ReaderApp() {
       const result = await offlineCatalog(user.id, true)
       if (controller.signal.aborted || getOfflineGrant()?.user.id !== user.id) return
       const cached = Object.values(result.books).map(v => v.book)
-        .sort((a, b) => (b.readAt ?? b.addedAt).localeCompare(a.readAt ?? a.addedAt))
+        .sort((a, b) => compareReadTime(b.readAt ?? b.addedAt, a.readAt ?? a.addedAt))
       setBooks(current => offline || !current.length ? cached : current)
     }
     try {
@@ -366,7 +366,7 @@ export default function ReaderApp() {
                 const localReadAt = cachedBook?.readAt
                 const readAt = localReadAt && (!book.readAt || localReadAt > book.readAt) ? localReadAt : book.readAt
                 return { ...book, progress: pending, ...(readAt ? { readAt } : {}) }
-              }).sort((a, b) => (b.readAt ?? b.addedAt).localeCompare(a.readAt ?? a.addedAt))
+              }).sort((a, b) => compareReadTime(b.readAt ?? b.addedAt, a.readAt ?? a.addedAt))
             }
           }
           setBooks(merged)
@@ -501,13 +501,13 @@ export default function ReaderApp() {
   }, [go, loadShelf])
   const syncShelfBook = useCallback((book: ShelfBook) => {
     setBooks(previous => [book, ...previous.filter(item => item.id !== book.id)]
-      .sort((a, b) => (b.readAt ?? b.addedAt).localeCompare(a.readAt ?? a.addedAt)))
+      .sort((a, b) => compareReadTime(b.readAt ?? b.addedAt, a.readAt ?? a.addedAt)))
     void loadShelf()
   }, [loadShelf])
   const addedOnline = useCallback((book: ShelfBook) => {
     const existed = booksRef.current.some(item => item.id === book.id)
     setBooks(previous => [book, ...previous.filter(item => item.id !== book.id)]
-      .sort((a, b) => (b.readAt ?? b.addedAt).localeCompare(a.readAt ?? a.addedAt)))
+      .sort((a, b) => compareReadTime(b.readAt ?? b.addedAt, a.readAt ?? a.addedAt)))
     toast.success(existed ? '已同步书源' : '已加入书架', { description: book.title })
     void loadShelf()
   }, [loadShelf])

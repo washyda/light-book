@@ -133,7 +133,7 @@ POST /api/v1/auth/login 接收 username 和 password，登录成功返回 HttpOn
 | GET /api/v1/reader/books/{id}/cover | 当前账号书架中的在线书封面，可用时返回图片 |
 | GET /api/v1/reader/books/{id}/chapters/{chapter} | 章节纯文本，chapter 从 0 开始 |
 | GET /api/v1/reader/books/{id}/offline?from=0&count=8 | TXT / EPUB 离线下载，一次返回最多 8 章 |
-| PUT /api/v1/reader/books/{id}/progress | {"chapter":0,"position":0.5} |
+| PUT /api/v1/reader/books/{id}/progress | `{"chapter":0,"position":0.5}`。在线书可附 `sourceRevision`，换源后必填。阅读器在在线保存和离线补传时都传 `onlyIfNewer: true` 和 RFC 3339 格式的实际阅读时间 `readAt`。此模式下，若服务端已有更新位置，或补传的旧记录缺少时间且服务端已有进度，返回服务端进度 |
 | DELETE /api/v1/reader/books/{id} | 移除书籍 |
 | GET /api/v1/reader/sources | 静态 HTML 规则兼容候选书源，仅返回 ID 和名称 |
 | GET /api/v1/reader/search?q={keyword} | 聚合搜索，返回 `results`（每组含 `variants` 和加入书架的 ticket）、`available`、`searched`、`failed` |

@@ -356,6 +356,10 @@ func (s *Store) SaveProgress(username, id string, p Progress) (ShelfItem, error)
 }
 
 func (s *Store) SaveProgressContext(ctx context.Context, username, id string, p Progress) (ShelfItem, error) {
+	return s.SaveProgressAt(ctx, username, id, p, nil, false)
+}
+
+func (s *Store) SaveProgressAt(ctx context.Context, username, id string, p Progress, readAt *time.Time, onlyIfNewer bool) (ShelfItem, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ShelfItem{}, err
@@ -375,7 +379,15 @@ func (s *Store) SaveProgressContext(ctx context.Context, username, id string, p 
 	if !validProgress(p, item.Chapters) {
 		return ShelfItem{}, ErrInvalid
 	}
+	// An interrupted acknowledgement can leave an already superseded checkpoint
+	// on the device. Return the winning position so the client can retire it.
+	if onlyIfNewer && item.ReadAt != nil && (readAt == nil || readAt.Before(*item.ReadAt)) {
+		return item, nil
+	}
 	now := time.Now().UTC()
+	if readAt != nil && readAt.Before(now) {
+		now = readAt.UTC()
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE reader_books SET progress_chapter = ?, progress_position = ?, read_at = ?
 		WHERE user_id = ? AND id = ?`, p.Chapter, p.Position, timestamp(now), userID, id); err != nil {
 		return ShelfItem{}, err

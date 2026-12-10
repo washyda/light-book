@@ -1,10 +1,10 @@
-import { chapterMatches, sameBookVersion } from '../models'
-import type { BookDetail, BookVersion, Chapter, Progress, ReaderIdentity } from '../models'
-import { clearBookReadingAnchors, clearReadingAnchors, clearReadingAnchorsExcept } from '../reading/continuousPosition'
-import { pendingReaderLogout, readerSessionRevision, sessionStorageValue, setSessionStorageValue } from '../session/readerSession'
+import { chapterMatches, compareReadTime, sameBookVersion } from '../models.ts'
+import type { BookDetail, BookVersion, Chapter, Progress, ReaderIdentity } from '../models.ts'
+import { clearBookReadingAnchors, clearReadingAnchors, clearReadingAnchorsExcept } from '../reading/continuousPosition.ts'
+import { pendingReaderLogout, readerSessionRevision, sessionStorageValue, setSessionStorageValue } from '../session/readerSession.ts'
 import { after, allTables, books, byReadTime, byUser, chapters, chapterSize, keyPrefix, recentBooks,
-  recentChapters, recentProgress, tables, transaction, usage } from './offlineDatabase'
-import type { BookRecord, ChapterRecord, ProgressRecord, RecentBook, UsageRecord } from './offlineDatabase'
+  recentChapters, recentProgress, tables, transaction, usage } from './offlineDatabase.ts'
+import type { BookRecord, ChapterRecord, ProgressRecord, RecentBook, UsageRecord } from './offlineDatabase.ts'
 
 type OfflineIdentity = { user: ReaderIdentity; expires: number; revision?: string }
 
@@ -119,13 +119,13 @@ function mergeCopies(manual?: BookRecord, recent?: BookRecord) {
   if (!sameBookVersion(manual.book, recent.book)) {
     return (manual.book.sourceRevision ?? 0) > (recent.book.sourceRevision ?? 0) ? manual : recent
   }
-  const newer = (manual.book.readAt ?? '') > (recent.book.readAt ?? '') ? manual : recent
+  const newer = compareReadTime(manual.book.readAt, recent.book.readAt) > 0 ? manual : recent
   return { ...newer, chapters: [...new Set([...manual.chapters, ...recent.chapters])] }
 }
 
 function applyLocalProgress(book: BookDetail, latest?: ProgressRecord) {
   if (!latest || (latest.progress.sourceRevision ?? 0) !== (book.sourceRevision ?? 0)) return
-  if (latest.pending || (book.readAt ?? '') <= latest.readAt) {
+  if (latest.pending || compareReadTime(latest.readAt, book.readAt) >= 0) {
     book.progress = latest.progress
     book.readAt = latest.readAt
   }
@@ -159,20 +159,19 @@ export function offlineCatalog(uid: string, includeRecent = false): Promise<Offl
   })
 }
 
-export function getReadableBook(uid: string, id: string) {
-  return transaction<BookRecord | undefined>([books, recentBooks, recentProgress], 'readonly', (tx, finish) => {
+export function getReaderBookState(uid: string, id: string) {
+  return transaction<{ cached?: BookRecord; pending?: Progress; readAt?: string }>([books, recentBooks, recentProgress], 'readonly', (tx, finish) => {
     const manual = tx.objectStore(books).get([uid, id])
     const recent = tx.objectStore(recentBooks).get([uid, id])
     const progress = tx.objectStore(recentProgress).get([uid, id])
     after([manual, recent, progress], () => {
       const record = mergeCopies(manual.result, recent.result)
+      const latest = progress.result as ProgressRecord | undefined
       if (record) {
         record.chapters = record.chapters.slice().sort((a, b) => a - b)
-        const latest = progress.result as ProgressRecord | undefined
         applyLocalProgress(record.book, latest)
-        if (latest && (latest.progress.sourceRevision ?? 0) === (record.book.sourceRevision ?? 0)) record.pending = latest.pending
       }
-      finish(record)
+      finish({ cached: record, pending: latest ? latest.pending : record?.pending, readAt: latest?.readAt ?? record?.book.readAt })
     })
   })
 }
@@ -260,7 +259,7 @@ export async function saveRecentChapter(user: ReaderIdentity, book: BookDetail, 
         total -= sizes.shift()!
       }
       const nextBook = { ...book }
-      if (prior && (prior.book.readAt ?? '') > (book.readAt ?? '')) {
+      if (prior && compareReadTime(prior.book.readAt, book.readAt) > 0) {
         nextBook.progress = prior.book.progress
         nextBook.readAt = prior.book.readAt
       }
@@ -327,7 +326,7 @@ export async function saveOfflineChapter(user: ReaderIdentity, book: BookDetail,
       }
       const nextBook = { ...book }
       if (!same) chapterStore.delete(keyPrefix(uid, id))
-      if (cached && (cached.pending || (cached.book.readAt ?? '') >= (book.readAt ?? ''))) {
+      if (cached && (cached.pending || compareReadTime(cached.book.readAt, book.readAt) >= 0)) {
         nextBook.progress = cached.book.progress
         nextBook.readAt = cached.book.readAt
       }
@@ -346,20 +345,42 @@ export async function saveOfflineChapter(user: ReaderIdentity, book: BookDetail,
   }, signal)
 }
 
-export function getPendingProgress(uid: string, id: string) {
-  return transaction<Progress | undefined>([recentProgress, books], 'readonly', (tx, finish) => {
+export type PendingCheckpoint = { progress: Progress; readAt: string; writeId?: string }
+
+function pendingCheckpoint(latest?: ProgressRecord, legacy?: BookRecord): PendingCheckpoint | undefined {
+  if (latest) return latest.pending && { progress: latest.pending, readAt: latest.readAt, writeId: latest.writeId }
+  return legacy?.pending && { progress: legacy.pending, readAt: legacy.book.readAt ?? '' }
+}
+
+export function sameCheckpoint(a: PendingCheckpoint | undefined, b: PendingCheckpoint | undefined) {
+  if (!a || !b) return a === b
+  return a.writeId === b.writeId && a.readAt === b.readAt && a.progress.chapter === b.progress.chapter &&
+    a.progress.position === b.progress.position && (a.progress.sourceRevision ?? 0) === (b.progress.sourceRevision ?? 0)
+}
+
+export function getPendingCheckpoint(uid: string, id: string) {
+  return transaction<PendingCheckpoint | undefined>([recentProgress, books], 'readonly', (tx, finish) => {
     const key = [uid, id]
     const latest = tx.objectStore(recentProgress).get(key)
     latest.onsuccess = () => {
-      if (latest.result) { finish((latest.result as ProgressRecord).pending); return }
+      if (latest.result) { finish(pendingCheckpoint(latest.result)); return }
       // Older downloads stored their pending position on the book record.
       const legacy = tx.objectStore(books).get(key)
-      legacy.onsuccess = () => finish((legacy.result as BookRecord | undefined)?.pending)
+      legacy.onsuccess = () => finish(pendingCheckpoint(undefined, legacy.result))
     }
   })
 }
 
-function updateProgress(uid: string, id: string, progress: Progress, syncing: boolean, discard = false) {
+type ProgressChange = {
+  action: 'record'
+  writeId: string
+  observe?: (prior?: PendingCheckpoint) => void
+} | {
+  action: 'acknowledge' | 'discard'
+  expected: PendingCheckpoint
+}
+
+function updateProgress(uid: string, id: string, progress: Progress, readAt: string, change: ProgressChange) {
   return transaction<void>([books, recentBooks, recentProgress], 'readwrite', (tx, finish) => {
     const progressStore = tx.objectStore(recentProgress)
     const key = [uid, id]
@@ -368,18 +389,20 @@ function updateProgress(uid: string, id: string, progress: Progress, syncing: bo
     function apply(latest?: ProgressRecord, legacy?: BookRecord) {
       if (getOfflineGrant()?.user.id !== uid) return finish(undefined)
       const revision = progress.sourceRevision ?? 0
-      const pending = latest ? latest.pending : legacy?.pending
-      const matches = pending?.chapter === progress.chapter && pending.position === progress.position && (pending.sourceRevision ?? 0) === revision
-      if (syncing && !matches) return finish(undefined)
-      if (!syncing && Math.max(legacy?.book.sourceRevision ?? 0, latest?.progress.sourceRevision ?? 0) > revision) return finish(undefined)
-      const readAt = syncing && latest ? latest.readAt : new Date().toISOString()
-      const record: ProgressRecord = { uid, id, readAt, progress, pending: syncing ? undefined : progress }
+      const prior = pendingCheckpoint(latest, legacy)
+      if (change.action === 'record') {
+        change.observe?.(prior)
+        if (Math.max(legacy?.book.sourceRevision ?? 0, latest?.progress.sourceRevision ?? 0) > revision) return finish(undefined)
+      } else if (!sameCheckpoint(prior, change.expected)) return finish(undefined)
+      const record: ProgressRecord = { uid, id, readAt, progress }
       // One migration write for downloads carrying an unsynced v1/v2 position.
       if (legacy?.pending) {
         delete legacy.pending
         bookStore.put(legacy)
       }
-      if (!syncing) {
+      if (change.action === 'record') {
+        record.pending = progress
+        record.writeId = change.writeId
         progressStore.put(record)
         return finish(undefined)
       }
@@ -388,14 +411,14 @@ function updateProgress(uid: string, id: string, progress: Progress, syncing: bo
       const manualKey = bookStore.getKey(key)
       const historyKey = tx.objectStore(recentBooks).getKey(key)
       after([manualKey, historyKey], () => {
-        if (discard || (!manualKey.result && !historyKey.result)) progressStore.delete(key)
+        if (change.action === 'discard' || (!manualKey.result && !historyKey.result)) progressStore.delete(key)
         else progressStore.put(record)
         finish(undefined)
       })
     }
     queued.onsuccess = () => {
       const latest = queued.result as ProgressRecord | undefined
-      if (latest && !discard) return apply(latest)
+      if (latest && change.action !== 'discard') return apply(latest)
       // Read a directory only for an unmigrated book or to retire old
       // metadata after the server has rejected an edition's position.
       const manual = bookStore.get(key)
@@ -404,9 +427,23 @@ function updateProgress(uid: string, id: string, progress: Progress, syncing: bo
   })
 }
 
-export const recordOfflineProgress = (uid: string, id: string, progress: Progress) => updateProgress(uid, id, progress, false)
-export const acknowledgeProgress = (uid: string, id: string, progress: Progress) => updateProgress(uid, id, progress, true)
-export const discardOfflineProgress = (uid: string, id: string, progress: Progress) => updateProgress(uid, id, progress, true, true)
+export function recordOfflineProgress(uid: string, id: string, progress: Progress, readAt = new Date().toISOString(),
+  observe?: (prior?: PendingCheckpoint) => void, writeId = crypto.getRandomValues(new Uint32Array(2)).join('-')) {
+  return updateProgress(uid, id, progress, readAt, { action: 'record', observe, writeId })
+}
+
+export async function acknowledgeProgress(uid: string, id: string, position: PendingCheckpoint | Progress, result?: PendingCheckpoint) {
+  const expected = 'progress' in position ? position : await getPendingCheckpoint(uid, id)
+  if (!expected) return
+  if (!('progress' in position) && (expected.progress.chapter !== position.chapter || expected.progress.position !== position.position ||
+      (expected.progress.sourceRevision ?? 0) !== (position.sourceRevision ?? 0))) return
+  const saved = result ?? expected
+  return updateProgress(uid, id, saved.progress, saved.readAt, { action: 'acknowledge', expected })
+}
+
+export function discardOfflineProgress(uid: string, id: string, expected: PendingCheckpoint) {
+  return updateProgress(uid, id, expected.progress, expected.readAt, { action: 'discard', expected })
+}
 
 export async function removeOfflineBook(uid: string, id: string, beforeRevision?: number) {
   await transaction<void>(allTables, 'readwrite', (tx, finish) => {

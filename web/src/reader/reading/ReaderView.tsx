@@ -138,7 +138,7 @@ export default function ReaderView({ id, initialChapter, user, offline, systemPa
   const singleSave = useRef<AbortController | null>(null)
   const dest = useRef(0)
   const progress = useRef<Progress | null>(null)
-  const pagedWrite = useRef<{ position: Progress; saved: Promise<boolean> } | null>(null)
+  const pagedWrite = useRef<{ position: Progress; saved: ReturnType<typeof saveLocalReaderProgress> } | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const pendingPosition = useRef(false)
   const [revision] = useState(readerSessionRevision)

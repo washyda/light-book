@@ -97,12 +97,16 @@ func parseTXT(ctx context.Context, title string, data []byte) (Book, error) {
 	}
 	var chapters []Chapter
 	var body strings.Builder
-	partTitle := "正文"
+	partTitle := ""
+	hasBody := false
 	flush := func() {
-		if trimmed := strings.TrimSpace(body.String()); trimmed != "" {
-			chapters = append(chapters, splitText(partTitle, trimmed)...)
+		title := partTitle
+		if title == "" {
+			title = "正文"
 		}
+		chapters = append(chapters, splitText(title, strings.TrimSpace(body.String()))...)
 		body.Reset()
+		hasBody = false
 	}
 	lineCount := 0
 	for line := range strings.SplitSeq(text, "\n") {
@@ -114,9 +118,16 @@ func parseTXT(ctx context.Context, title string, data []byte) (Book, error) {
 		}
 		line = strings.TrimSpace(line)
 		if len(line) <= 180 && heading.MatchString(line) {
-			flush()
+			if hasBody {
+				flush()
+			} else if partTitle != "" {
+				// Keep volume and section headings at the start of the chapter.
+				body.WriteString(partTitle)
+				body.WriteByte('\n')
+			}
 			partTitle = line
-		} else {
+		} else if line != "" || hasBody {
+			hasBody = true
 			body.WriteString(line)
 			body.WriteByte('\n')
 		}
@@ -124,9 +135,14 @@ func parseTXT(ctx context.Context, title string, data []byte) (Book, error) {
 			return Book{}, fmt.Errorf("%w：章节数超过上限", ErrInvalid)
 		}
 	}
-	flush()
-	if len(chapters) == 0 {
+	if hasBody {
+		flush()
+	} else if len(chapters) == 0 {
 		chapters = splitText("正文", text)
+	} else if partTitle != "" {
+		// A heading at EOF still belongs to the imported text.
+		body.WriteString(partTitle)
+		flush()
 	}
 	if len(chapters) > maxChapters {
 		return Book{}, fmt.Errorf("%w：章节数超过上限", ErrInvalid)

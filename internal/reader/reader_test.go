@@ -8,12 +8,48 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/PuerkitoBio/goquery"
 
 	"light-book/internal/catalog"
 	"light-book/internal/database"
 )
+
+func TestTextAndAttributeRules(t *testing.T) {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<p data-text="甲">山<span>连载中</span>海</p><p data-text="乙">第二<br>段</p><p><b>标签</b></p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		rule string
+		body bool
+		want string
+	}{
+		{"p@ownText", false, "山海"},
+		{"p@text", false, "山连载中海"},
+		{"p@ownText##山##星", true, "星海\n第二段"},
+		{"p@data-text##甲##丙", true, "丙\n乙"},
+		{"p@missing", true, ""},
+	} {
+		if got := valueRule(t.Context(), doc.Selection, tc.rule, tc.body); got != tc.want {
+			t.Errorf("%s (body=%t): got %q, want %q", tc.rule, tc.body, got, tc.want)
+		}
+	}
+}
+
+func TestTXTConsecutiveHeadings(t *testing.T) {
+	book, err := ParseFile("书.txt", []byte("序言\n开场\n第一部\n第一卷 山海\n\n第一章 潮生\n正文\n尾章"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Chapter{{Title: "序言", Text: "开场"}, {Title: "第一章 潮生", Text: "第一部\n第一卷 山海\n正文"}, {Title: "尾章", Text: "尾章"}}
+	if !slices.Equal(book.Chapters, want) {
+		t.Fatalf("got %+v, want %+v", book.Chapters, want)
+	}
+}
 
 func TestBookImport(t *testing.T) {
 	txt, err := ParseFile("雨夜.txt", []byte("第一章 夜雨\n小雨打湿屋檐。\n\n第二章 熄灯\n那一盏灯还亮着。"))
